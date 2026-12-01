@@ -49,6 +49,24 @@ test('compact matching keeps large inline photos out of results and serves one p
   assert.equal((await photo.json()).image, image);
   assert.equal((await fetch(base + '/ai/report-photo/users/1', { headers })).status, 400);
   assert.equal((await fetch(base + '/ai/report-photo/lost/999', { headers })).status, 404);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).endsWith('/comparison/embeddings')) return realFetch(url, options);
+    const request = JSON.parse(options.body);
+    return new Response(JSON.stringify({ model: request.model, items: request.items.map(item => ({ id: item.id, embedding: [1, 0] })) }));
+  };
+  try {
+    const combined = await realFetch(base + '/ai/auto-match', { method: 'POST', headers, body: JSON.stringify({ model: 'combined', compact: true }) });
+    assert.equal(combined.status, 200);
+    const payload = await combined.text(); assert.ok(Buffer.byteLength(payload) < 20000);
+    const data = JSON.parse(payload);
+    assert.equal(data.model, 'combined'); assert.equal(data.matches.length, 8);
+    assert.equal(data.matches[0].matching_mode, 'combined');
+    assert.equal(data.matches[0].image_score, 1); assert.equal(data.matches[0].text_score, 1);
+    assert.equal(data.matches[0].image_weight, .7); assert.equal(data.matches[0].text_weight, .3);
+    assert.equal(data.matches[0].score, 1);
+    assert.equal(data.matches[0].lost_item.image, null);
+  } finally { globalThis.fetch = realFetch; }
   fail = true;
   assert.equal((await fetch(base + report.image_endpoint, { headers })).status, 503);
 });

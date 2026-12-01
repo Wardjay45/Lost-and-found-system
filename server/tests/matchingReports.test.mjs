@@ -67,6 +67,19 @@ test('image reads have bounded concurrency, share photos across models, and inva
   assert.equal(db.calls.filter(call => call.id).length, 8);
 });
 
+test('combination loads both feature types and bounded photos without large list responses', async () => {
+  const rows = { lost_items: [{ id: 1, status: 'active', description: 'Wallet', image: 'lost', text_embedding: [1, 0], image_embedding: [0, 1] }],
+    found_items: [{ id: 2, status: 'active', description: 'Wallet', image: 'found' }] };
+  const db = database(rows);
+  const result = await readMatchingReports(db, 'combined');
+  assert.deepEqual(result.lostItems[0].text_embedding, [1, 0]);
+  assert.deepEqual(result.lostItems[0].image_embedding, [0, 1]);
+  assert.equal(result.lostItems[0].image, 'lost');
+  assert.equal(result.foundItems[0].image, 'found');
+  assert.ok(db.calls.filter(call => call.start !== undefined).every(call => !call.columns.split(',').includes('image')));
+  assert.ok(db.peakPhotos <= 2);
+});
+
 test('failed metadata and photo reads stay failures and a later photo retry can succeed', async () => {
   const rows = { lost_items: [{ id: 1, status: 'active', image: 'lost' }], found_items: [{ id: 2, status: 'active', image: 'found' }] };
   await assert.rejects(() => readMatchingReports(database(rows, { failMetadata: true }), 'e5'), error => error.status === 503 && error.code === '57014');

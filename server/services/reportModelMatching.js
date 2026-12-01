@@ -3,6 +3,7 @@ import { aiFetch, readAiJson } from './aiClient.js';
 import { reportFeatureStore } from './reportFeatureStore.js';
 
 export const REPORT_MODELS = {
+  combined: { name: 'CLIP ViT-B/32 + E5-base-v2', mode: 'combined' },
   clip: { name: 'CLIP ViT-B/32', mode: 'image' },
   resnet50: { name: 'ResNet50', mode: 'image' },
   'efficientnet-b0': { name: 'EfficientNet-B0', mode: 'image' },
@@ -67,9 +68,36 @@ function cosine(a, b) {
 
 export async function matchReportsWithModel(lostItems, foundItems, model, {
   fetchAi = aiFetch, fetchPhoto = fetch, refresh = false,
-  featureStore = reportFeatureStore, featureCache = cache,
+  featureStore = reportFeatureStore, featureCache = cache, topK = 5,
 } = {}) {
   if (!Object.hasOwn(REPORT_MODELS, model)) throw new Error('Unknown matching model.');
+  if (model === 'combined') {
+    const complete = items => items.filter(item => item.description?.trim() && (item.image_url || item.image));
+    const options = { fetchAi, fetchPhoto, refresh, featureStore, featureCache, topK: Infinity };
+    const image = await matchReportsWithModel(complete(lostItems), complete(foundItems), 'clip', options);
+    // Fuse every eligible pair before selecting the top five. Truncating either
+    // individual ranking first can discard the best combined suggestion.
+    const lostIds = new Set(image.pairs.map(pair => pair.lost.id));
+    const foundIds = new Set(image.pairs.map(pair => pair.found.id));
+    const text = await matchReportsWithModel(lostItems.filter(item => lostIds.has(item.id)),
+      foundItems.filter(item => foundIds.has(item.id)), 'e5', options);
+    const key = pair => JSON.stringify([pair.lost.id, pair.found.id]);
+    const textScores = new Map(text.pairs.map(pair => [key(pair), pair.score]));
+    const grouped = new Map();
+    for (const pair of image.pairs) {
+      const textScore = textScores.get(key(pair));
+      if (textScore === undefined) continue;
+      const scored = { ...pair, image_score: pair.score, text_score: textScore,
+        image_weight: .7, text_weight: .3, score: .7 * pair.score + .3 * textScore };
+      if (!grouped.has(pair.lost.id)) grouped.set(pair.lost.id, []);
+      grouped.get(pair.lost.id).push(scored);
+    }
+    const pairs = [...grouped.values()].flatMap(rows => rows.sort((a, b) => b.score - a.score).slice(0, topK))
+      .sort((a, b) => b.score - a.score);
+    return { pairs, mode: 'combined', model_name: REPORT_MODELS.combined.name,
+      skipped: lostItems.length + foundItems.length - image.query_count - image.candidate_count,
+      query_count: image.query_count, candidate_count: image.candidate_count };
+  }
   const spec = REPORT_MODELS[model];
   const rows = [];
   let skipped = 0;
@@ -160,7 +188,7 @@ export async function matchReportsWithModel(lostItems, foundItems, model, {
   for (const query of queries) {
     const ranked = candidates.map(candidate => ({ lost: query.item, found: candidate.item, score: cosine(query.vector, candidate.vector) }));
     ranked.sort((a, b) => b.score - a.score);
-    pairs.push(...ranked.slice(0, 5));
+    pairs.push(...ranked.slice(0, topK));
   }
   pairs.sort((a, b) => b.score - a.score);
   return { pairs, skipped, query_count: queries.length, candidate_count: candidates.length, mode: spec.mode, model_name: spec.name };

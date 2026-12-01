@@ -183,8 +183,9 @@ router.post('/auto-match', async (req, res) => {
         status: item.status, reporter_name: item.reporter_name || item.finder_name, reporter_id: item.reporter_id,
         finder_name: item.finder_name, date_reported: item.date_reported, date_found: item.date_found, condition: item.condition });
       return res.json({ matches: result.pairs.map(pair => ({ id: `match-${pair.lost.id}-${pair.found.id}`,
-        score: pair.score, image_score: result.mode === 'image' ? pair.score : null,
-        text_score: result.mode === 'text' ? pair.score : null, matching_mode: result.mode,
+        score: pair.score, image_score: result.mode === 'image' ? pair.score : pair.image_score ?? null,
+        text_score: result.mode === 'text' ? pair.score : pair.text_score ?? null, matching_mode: result.mode,
+        ...(result.mode === 'combined' ? { image_weight: pair.image_weight, text_weight: pair.text_weight } : {}),
         model: selectedModel, model_name: result.model_name,
         lost_item: report(pair.lost, 'lost'), found_item: report(pair.found, 'found') })),
         lost_count: lostItems.length, found_count: foundItems.length, model: selectedModel,

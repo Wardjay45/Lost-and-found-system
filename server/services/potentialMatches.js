@@ -45,7 +45,8 @@ export async function loadReportPair(client, pair) {
   return {
     lost_item: lost, found_item: found,
     score: score(pair.details.score), image_score: score(pair.details.image_score), text_score: score(pair.details.text_score),
-    ...(['image', 'text'].includes(pair.details.matching_mode) ? { matching_mode: pair.details.matching_mode } : {}),
+    ...(['image', 'text', 'combined'].includes(pair.details.matching_mode) ? { matching_mode: pair.details.matching_mode } : {}),
+    ...(pair.details.matching_mode === 'combined' ? { image_weight: score(pair.details.image_weight), text_weight: score(pair.details.text_weight) } : {}),
     ...(typeof pair.details.model_name === 'string' ? { model_name: pair.details.model_name } : {}),
   };
 }

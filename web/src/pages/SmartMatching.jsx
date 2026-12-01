@@ -149,7 +149,7 @@ export default function SmartMatching() {
           {loading ? 'Calculating...' : 'Recalculate matches'}
         </button>
       </div>
-      {coverage?.skipped > 0 && <p className="ui-panel p-3 mb-4 text-sm" role="status">{coverage.skipped} report(s) have no usable {['clip', 'resnet50', 'efficientnet-b0'].includes(selectedModel) ? 'photo' : 'description'} and were excluded from this model's results.</p>}
+      {coverage?.skipped > 0 && <p className="ui-panel p-3 mb-4 text-sm" role="status">{coverage.skipped} report(s) have no usable {selectedModel === 'combined' ? 'photo or description' : ['clip', 'resnet50', 'efficientnet-b0'].includes(selectedModel) ? 'photo' : 'description'} and were excluded from this model's results.{selectedModel === 'combined' && ' Use Text matching for reports without photos.'}</p>}
       {/* Adjustable Percentage Slider */}
       <div className="ui-panel p-5 mb-6">
         <div className="flex items-center justify-between mb-3">
@@ -228,7 +228,7 @@ export default function SmartMatching() {
                 {/* Score badge + ID */}
                 <div className="flex items-center justify-between mb-3">
                   <span className={`px-3 py-1 rounded-full text-xs font-bold ${getScoreBg(match.score)}`}>
-                    {getStatusDot(match.score)} {formatPct(match.score)} {match.matching_mode === 'text' ? 'text' : 'image'} similarity
+                    {getStatusDot(match.score)} {formatPct(match.score)} {match.matching_mode === 'combined' ? 'combined' : match.matching_mode === 'text' ? 'text' : 'image'} similarity
                   </span>
 
                 </div>
@@ -260,13 +260,13 @@ export default function SmartMatching() {
                 <div className="mb-3">
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-gray-500 dark:text-gray-400">
-                      <AppIcon name={match.matching_mode === 'text' ? 'document' : 'image'} /> {match.matching_mode === 'text' ? 'Text similarity' : 'Image similarity'}
+                      <AppIcon name={match.matching_mode === 'text' ? 'document' : 'image'} /> {match.matching_mode === 'combined' ? 'Combined similarity' : match.matching_mode === 'text' ? 'Text similarity' : 'Image similarity'}
                     </span>
                     <span className="font-bold">{formatPct(match.score)}</span>
                   </div>
                   <div
                     role="meter"
-                    aria-label={match.matching_mode === 'text' ? 'Text similarity' : 'Image similarity'}
+                    aria-label={match.matching_mode === 'combined' ? 'Combined similarity' : match.matching_mode === 'text' ? 'Text similarity' : 'Image similarity'}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={Math.max(0, Math.min(100, Math.round(match.score * 100)))}
@@ -279,6 +279,7 @@ export default function SmartMatching() {
                   </div>
                 </div>
 
+                {match.matching_mode === 'combined' && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Image: {formatPct(match.image_score)} × 70% + Text: {formatPct(match.text_score)} × 30%</p>}
                 <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
                   {match.model_name || (match.matching_mode === 'text' ? 'E5-base-v2' : 'CLIP ViT-B/32')}
                 </p>

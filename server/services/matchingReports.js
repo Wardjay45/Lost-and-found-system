@@ -14,8 +14,8 @@ async function activeReports(client, table, model) {
   const fields = COMMON_COLUMNS + (table === 'lost_items'
     ? ',location_lost,reporter_name,reporter_id,date_reported'
     : ',location_found,finder_name,date_found,condition')
-    + (model === 'e5' ? ',text_embedding' : '')
-    + (['clip', 'resnet50', 'efficientnet-b0'].includes(model) ? ',image_embedding' : '');
+    + (['e5', 'combined'].includes(model) ? ',text_embedding' : '')
+    + (['clip', 'resnet50', 'efficientnet-b0', 'combined'].includes(model) ? ',image_embedding' : '');
   const rows = [];
   const selectedFields = fields.split(',');
   for (let offset = 0; offset < MAX_REPORTS; offset += PAGE_SIZE) {
@@ -35,7 +35,7 @@ export async function readMatchingReports(client, model, { refresh = false } = {
   const [lostItems, foundItems] = await Promise.all([
     activeReports(client, 'lost_items', model), activeReports(client, 'found_items', model),
   ]);
-  if (!['clip', 'resnet50', 'efficientnet-b0'].includes(model) || !lostItems.length || !foundItems.length) return { lostItems, foundItems };
+  if (!['clip', 'resnet50', 'efficientnet-b0', 'combined'].includes(model) || !lostItems.length || !foundItems.length) return { lostItems, foundItems };
 
   let cache = photoCaches.get(client);
   if (!cache) { cache = new Map(); photoCaches.set(client, cache); }
