@@ -1,4 +1,4 @@
-import SimilarityBreakdown from '../components/common/SimilarityBreakdown';
+import SimilarityBreakdown, { SimilarityMeter } from '../components/common/SimilarityBreakdown';
 import ItemPhoto from '../components/common/ItemPhoto';
 import { sendMatchNotification } from '../services/matchNotification.mjs';
 import AppIcon from '../components/common/AppIcon';
@@ -265,19 +265,10 @@ export default function SmartMatching() {
                     </span>
                     <span className="font-bold">{formatPct(match.score)}</span>
                   </div>
-                  <div
-                    role="meter"
-                    aria-label={match.matching_mode === 'combined' ? 'Combined similarity' : match.matching_mode === 'text' ? 'Text similarity' : 'Image similarity'}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.max(0, Math.min(100, Math.round(match.score * 100)))}
-                    className="w-full bg-gray-100 dark:bg-gray-700 rounded-full h-1.5"
-                  >
-                    <div
-                      className={`rounded-full h-1.5 transition-all ${match.score >= 0.7 ? 'bg-green-500' : match.score >= 0.5 ? 'bg-yellow-500' : 'bg-red-500'}`}
-                      style={{ width: `${Math.max(0, Math.min(100, match.score * 100))}%` }}
-                    />
-                  </div>
+                  <SimilarityMeter
+                    label={match.matching_mode === 'combined' ? 'Combined similarity' : match.matching_mode === 'text' ? 'Text similarity' : 'Image similarity'}
+                    score={match.score}
+                  />
                 </div>
 
                 {match.matching_mode === 'combined' && <SimilarityBreakdown match={match} />}
