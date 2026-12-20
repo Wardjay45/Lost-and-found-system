@@ -26,7 +26,7 @@ test('generic report routes cannot fabricate a recovery, undo a saved match, or 
       ('cancel','Lost report #104 cancelled (status: cancelled) Reason: Same reason.','Historical Admin','superadmin','2026-11-09T12:00:00'),
       ('cancel','Report L-AMBIGUOUS cancelled. Reason: Same reason','Historical User','student','2026-11-09T12:00:00');`);
   await installReportCancellation(f);
-  await f.db.exec(readFileSync(new URL('../../supabase/migrations/20261220073346_incremental_matching.sql', import.meta.url), 'utf8'));
+  await f.db.exec(readFileSync(new URL('../../supabase/migrations/20261220075402_incremental_matching.sql', import.meta.url), 'utf8'));
   const previousRpc = f.writer.rpc;
   f.writer.rpc = async (name, args) => {
     if (name !== 'confirm_found_handover') return previousRpc(name, args);

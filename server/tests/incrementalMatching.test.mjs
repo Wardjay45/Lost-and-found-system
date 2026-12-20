@@ -23,7 +23,7 @@ test('approval is atomic, cache is private and only edited inputs are invalidate
       for each statement execute function private.broadcast_admin_notification();
     insert into found_items values (1,'pending',now(),'case','photo',array[1],array[2]);
   `);
-  await db.exec(readFileSync(new URL('../../supabase/migrations/20261220073346_incremental_matching.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../../supabase/migrations/20261220075402_incremental_matching.sql', import.meta.url), 'utf8'));
   const one = async sql => (await db.query(sql)).rows[0];
   const row = () => one('select * from found_items where id=1');
   await db.exec('truncate broadcasts; update found_items set embedding_due=now()');

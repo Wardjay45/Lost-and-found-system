@@ -2,7 +2,7 @@
 
 ## Rollout
 
-1. Apply [the incremental matching migration](../supabase/migrations/20261220073346_incremental_matching.sql) once after the base schema, cancellation and notification migrations. Test on a staging copy first. The migration hashes existing image fields and queues preparation, which can take a table lock. Schedule a quiet period for a large database.
+1. Apply [the incremental matching migration](../supabase/migrations/20261220075402_incremental_matching.sql) once after the base schema, cancellation and notification migrations. Test on a staging copy first. The migration hashes existing image fields and queues preparation, which can take a table lock. Schedule a quiet period for a large database.
 2. Deploy the server and web changes together after the migration. Keep the existing AI service and Supabase server credentials. No new browser secrets or mobile app release are required.
 3. Verify a test upload, a pending handover, and a repeated Smart Matching query with synthetic reports. The approval RPC checks the administrator, transitions a pending report once and inserts the audit entry in the same transaction.
 4. If rollback is needed, restore the previous web and server versions together. Leave the additive schema in place until all workers using it have stopped.
