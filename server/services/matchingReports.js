@@ -10,12 +10,12 @@ function queryFailure(error, table) {
     : 'Unable to load matching reports. Please try again.', { cause: error }), { status: 503, code: error.code });
 }
 
-async function activeReports(client, table, model) {
+async function activeReports(client, table, model, lazy) {
   const fields = COMMON_COLUMNS + (table === 'lost_items'
     ? ',location_lost,reporter_name,reporter_id,date_reported'
     : ',location_found,finder_name,date_found,condition')
     + (['e5', 'combined'].includes(model) ? ',text_embedding' : '')
-    + (['clip', 'resnet50', 'efficientnet-b0', 'combined'].includes(model) ? ',image_embedding' : '');
+    + (['clip', 'resnet50', 'efficientnet-b0', 'combined'].includes(model) ? (lazy ? ',photo_key' : ',image_embedding') : '');
   const rows = [];
   const selectedFields = fields.split(',');
   for (let offset = 0; offset < MAX_REPORTS; offset += PAGE_SIZE) {
@@ -31,15 +31,27 @@ async function activeReports(client, table, model) {
   return rows;
 }
 
-export async function readMatchingReports(client, model, { refresh = false } = {}) {
+export async function readMatchingReports(client, model, { refresh = false, lazy = false } = {}) {
   const [lostItems, foundItems] = await Promise.all([
-    activeReports(client, 'lost_items', model), activeReports(client, 'found_items', model),
+    activeReports(client, 'lost_items', model, lazy), activeReports(client, 'found_items', model, lazy),
   ]);
   if (!['clip', 'resnet50', 'efficientnet-b0', 'combined'].includes(model) || !lostItems.length || !foundItems.length) return { lostItems, foundItems };
 
   let cache = photoCaches.get(client);
   if (!cache) { cache = new Map(); photoCaches.set(client, cache); }
   const rows = [...lostItems.map(item => ({ table: 'lost_items', item })), ...foundItems.map(item => ({ table: 'found_items', item }))];
+  if (lazy) {
+    for (const { table, item } of rows) {
+      if (!item.photo_key) continue;
+      item.loadPhoto = async () => {
+        const { data, error } = await client.from(table).select('image').eq('id', item.id)
+          .eq('photo_key', item.photo_key).maybeSingle();
+        if (error) throw queryFailure(error, table);
+        return data?.image;
+      };
+    }
+    return { lostItems, foundItems };
+  }
   let next = 0, failure;
   // One photo per database response, with at most two reads in flight. Photos
   // are shared across models by report revision; current statuses are read anew.

@@ -1,3 +1,4 @@
+import { matchActiveReports } from '../services/matchingCache.js';
 import { prepareCandidateEmbeddings } from '../services/candidateEmbeddings.js';
 import { aiFetch } from '../services/aiClient.js';
 import { Router } from 'express';
@@ -151,7 +152,7 @@ router.post('/auto-match', async (req, res) => {
     // - Found items: only 'active' (potential_match/matched/claimed = already matched)
     let lostItems, foundItems;
     if (selectedModel && req.body?.compact === true) {
-      ({ lostItems, foundItems } = await readMatchingReports(supabase, selectedModel, { refresh: req.body?.refresh === true }));
+      ({ lostItems, foundItems } = await readMatchingReports(supabase, selectedModel, { lazy: true, refresh: req.body?.refresh === true }));
     } else {
       const [lost, found] = await Promise.all([
         supabase.from('lost_items').select('*').eq('status', 'active').limit(500),
@@ -173,7 +174,10 @@ router.post('/auto-match', async (req, res) => {
     }
 
     if (selectedModel) {
-      const result = await matchReportsWithModel(lostItems, foundItems, selectedModel, { refresh: req.body?.refresh === true });
+      const refresh = req.body?.refresh === true;
+      const result = req.body?.compact
+        ? await matchActiveReports(supabase, lostItems, foundItems, selectedModel, refresh)
+        : await matchReportsWithModel(lostItems, foundItems, selectedModel, { refresh });
       const report = (item, kind) => ({ id: item.id, item_id: item.item_id, description: item.description,
         category_name: item.category_name, location: kind === 'lost' ? item.location_lost : item.location_found || item.location_lost,
         location_details: item.location_details, last_updated: item.last_updated,

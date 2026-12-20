@@ -12,7 +12,7 @@ function handle(getService, role, action, status = 200) {
   return async (req, res) => {
     try {
       const api = getService();
-      const actor = await api.authorize(req.headers.authorization?.replace(/^Bearer /, ''), role);
+      const actor = (role === 'admin' && req.actor) || await api.authorize(req.headers.authorization?.replace(/^Bearer /, ''), role);
       res.status(status).json(await action(api, actor, req));
     } catch (error) {
       res.status(error.status || 503).json({ error: error.status ? error.message : 'Recovery feedback is unavailable. The administrator must finish server and database setup before trying again.', code: error.code && error.status ? error.code : 'RECOVERY_UNAVAILABLE' });

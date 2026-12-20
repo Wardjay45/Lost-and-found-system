@@ -26,6 +26,16 @@ test('generic report routes cannot fabricate a recovery, undo a saved match, or 
       ('cancel','Lost report #104 cancelled (status: cancelled) Reason: Same reason.','Historical Admin','superadmin','2026-11-09T12:00:00'),
       ('cancel','Report L-AMBIGUOUS cancelled. Reason: Same reason','Historical User','student','2026-11-09T12:00:00');`);
   await installReportCancellation(f);
+  await f.db.exec(readFileSync(new URL('../../supabase/migrations/20261220073346_incremental_matching.sql', import.meta.url), 'utf8'));
+  const previousRpc = f.writer.rpc;
+  f.writer.rpc = async (name, args) => {
+    if (name !== 'confirm_found_handover') return previousRpc(name, args);
+    return f.db.transaction(async tx => {
+      await tx.exec('SET LOCAL ROLE service_role');
+      const { rows } = await tx.query('select confirm_found_handover($1,$2) as saved', [args.report_id,args.admin_id]);
+      return { data: rows[0].saved };
+    });
+  };
   const legacyLost = (await f.db.query('SELECT cancellation_actor FROM lost_items WHERE id >= 103 ORDER BY id')).rows;
   assert.equal(legacyLost[0].cancellation_actor.name, 'Historical Admin');
   assert.equal(legacyLost[1].cancellation_actor, null);

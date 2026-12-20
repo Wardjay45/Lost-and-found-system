@@ -225,3 +225,6 @@ BEGIN
     END LOOP;
   END IF;
 END $$;
+
+-- After this base schema, apply supabase/migrations/20261220073346_incremental_matching.sql
+-- for atomic found-item approval, embedding retries and persistent Smart Matching.

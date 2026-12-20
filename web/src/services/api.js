@@ -29,7 +29,7 @@ const request = async (endpoint, options = {}) => {
   if (warning && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('lf-admin-warning', { detail: warning }));
   if (options.method && options.method !== 'GET') {
     const table = mutationTables[endpoint.split(/[/?]/)[1]];
-    if (table) notifyChange(table);
+    if (table) notifyChange(table, /^\/found-items\/\d+\/status$/.test(endpoint) && data?.status === 'active');
   }
   return data;
 };
