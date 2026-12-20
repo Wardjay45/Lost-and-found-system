@@ -1,3 +1,4 @@
+import { matchActiveReports } from '../services/matchingCache.js';
 import { prepareCandidateEmbeddings } from '../services/candidateEmbeddings.js';
 import { aiFetch } from '../services/aiClient.js';
 import { Router } from 'express';
@@ -151,7 +152,7 @@ router.post('/auto-match', async (req, res) => {
     // - Found items: only 'active' (potential_match/matched/claimed = already matched)
     let lostItems, foundItems;
     if (selectedModel && req.body?.compact === true) {
-      ({ lostItems, foundItems } = await readMatchingReports(supabase, selectedModel, { refresh: req.body?.refresh === true }));
+      ({ lostItems, foundItems } = await readMatchingReports(supabase, selectedModel, { lazy: true, refresh: req.body?.refresh === true }));
     } else {
       const [lost, found] = await Promise.all([
         supabase.from('lost_items').select('*').eq('status', 'active').limit(500),
@@ -173,7 +174,10 @@ router.post('/auto-match', async (req, res) => {
     }
 
     if (selectedModel) {
-      const result = await matchReportsWithModel(lostItems, foundItems, selectedModel, { refresh: req.body?.refresh === true });
+      const refresh = req.body?.refresh === true;
+      const result = req.body?.compact
+        ? await matchActiveReports(supabase, lostItems, foundItems, selectedModel, refresh)
+        : await matchReportsWithModel(lostItems, foundItems, selectedModel, { refresh });
       const report = (item, kind) => ({ id: item.id, item_id: item.item_id, description: item.description,
         category_name: item.category_name, location: kind === 'lost' ? item.location_lost : item.location_found || item.location_lost,
         location_details: item.location_details, last_updated: item.last_updated,
@@ -183,8 +187,9 @@ router.post('/auto-match', async (req, res) => {
         status: item.status, reporter_name: item.reporter_name || item.finder_name, reporter_id: item.reporter_id,
         finder_name: item.finder_name, date_reported: item.date_reported, date_found: item.date_found, condition: item.condition });
       return res.json({ matches: result.pairs.map(pair => ({ id: `match-${pair.lost.id}-${pair.found.id}`,
-        score: pair.score, image_score: result.mode === 'image' ? pair.score : null,
-        text_score: result.mode === 'text' ? pair.score : null, matching_mode: result.mode,
+        score: pair.score, image_score: result.mode === 'image' ? pair.score : pair.image_score ?? null,
+        text_score: result.mode === 'text' ? pair.score : pair.text_score ?? null, matching_mode: result.mode,
+        ...(result.mode === 'combined' ? { image_weight: pair.image_weight, text_weight: pair.text_weight } : {}),
         model: selectedModel, model_name: result.model_name,
         lost_item: report(pair.lost, 'lost'), found_item: report(pair.found, 'found') })),
         lost_count: lostItems.length, found_count: foundItems.length, model: selectedModel,

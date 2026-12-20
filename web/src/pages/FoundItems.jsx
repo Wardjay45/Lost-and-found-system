@@ -57,14 +57,16 @@ export default function FoundItems() {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelItem, setCancelItem] = useState(null);
 
+  const categoryRequest = useRef(null);
   const loadReports = useCallback(async () => {
     const version = ++liveRequest.current;
     try {
-      const [data, categories] = await Promise.all([foundItemsApi.getAll(), categoriesApi.getAll()]);
+      const [data, categories] = await Promise.all([foundItemsApi.getAll({ view: 'admin' }), categoryRequest.current ??= categoriesApi.getAll()]);
       if (version !== liveRequest.current) return;
       setItems(data); setCategories(categories); setPageError('');
       setSelectedItem(current => current ? data.find(item => String(item.id) === String(current.id)) || null : null);
     } catch (err) {
+      categoryRequest.current = null;
       if (version === liveRequest.current) setPageError(err.message || 'Unable to load this section.');
     } finally {
       if (version === liveRequest.current) setPageLoading(false);
@@ -74,7 +76,11 @@ export default function FoundItems() {
     void loadReports();
     return invalidateRequests;
   }, [loadReports, invalidateRequests]);
-  useLiveRefresh(['found_items', 'categories'], loadReports);
+  useLiveRefresh('found_items', loadReports, true);
+  useLiveRefresh('categories', () => {
+    categoryRequest.current = null;
+    return loadReports();
+  });
 
   const filtered = useMemo(() => {
     return items
@@ -101,18 +107,35 @@ export default function FoundItems() {
 
   const [approveMsg, setApproveMsg] = useState('');
 
+  const approvalLock = useRef(false);
+  const [approving, setApproving] = useState(false);
+  const [approvalError, setApprovalError] = useState(null);
+
   const handleApproveFound = async (itemId) => {
+    if (approvalLock.current) return;
+    approvalLock.current = true;
+    setApproving(true);
+    setApprovalError(null);
+    setApproveMsg('');
     try {
-      await foundItemsApi.updateStatus(itemId, 'active');
-      setItems(prev => prev.map(item =>
-        item.id === itemId ? { ...item, status: 'active' } : item
-      ));
+      const saved = await foundItemsApi.updateStatus(itemId, 'active');
+      invalidateRequests();
+      setItems(previous => previous.map(item => item.id === itemId ? { ...item, ...saved } : item));
       setSelectedItem(null);
-      setApproveMsg('✅ Handover confirmed. The found item is now active.');
+      setApproveMsg('Handover confirmed. The found item is now active.');
+      setTimeout(() => setApproveMsg(''), 4000);
     } catch (err) {
-      setApproveMsg(`❌ ${err.message}`);
+      if (err.status === 409) {
+        setSelectedItem(null);
+        setApprovalError({ itemId: null, message: err.message });
+        void loadReports();
+        return;
+      }
+      setApprovalError({ itemId, message: err.message || 'Unable to confirm handover. Please try again.' });
+    } finally {
+      approvalLock.current = false;
+      setApproving(false);
     }
-    setTimeout(() => setApproveMsg(''), 4000);
   };
 
   const handleCancelFound = async () => {
@@ -198,8 +221,9 @@ export default function FoundItems() {
       {formSuccess && (
         <div className="bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400 px-4 py-3 rounded-lg mb-4 text-sm">{formSuccess}</div>
       )}
+      {approvalError?.itemId === null && <div role="alert" className="mb-4 text-red-600 dark:text-red-400">{approvalError.message}</div>}
       {approveMsg && (
-        <div className="bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400 px-4 py-3 rounded-lg mb-4 text-sm">{approveMsg}</div>
+        <div role="status" className="bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400 px-4 py-3 rounded-lg mb-4 text-sm">{approveMsg}</div>
       )}
 
       <div className="ui-panel p-4 mb-6 ui-toolbar">
@@ -317,7 +341,7 @@ export default function FoundItems() {
       </Modal>
 
       {editingItem && <EditReportModal key={editingItem.id} item={editingItem} kind="found" categories={categories} onClose={() => { setSelectedItem(editingItem); setEditingItem(null); }} onSaved={updated => { setItems(previous => previous.map(item => String(item.id) === String(updated.id) ? updated : item)); setSelectedItem(updated); setEditingItem(null); }} />}
-      <Modal isOpen={!!selectedItem} onClose={() => setSelectedItem(null)} title="Found item details" size="xl">
+      <Modal isOpen={!!selectedItem} onClose={() => { if (!approvalLock.current) { setSelectedItem(null); setApprovalError(null); } }} title="Found item details" size="xl">
         {selectedItem && (
           <div className="space-y-4">
             <div className="flex items-center gap-4">
@@ -337,7 +361,7 @@ export default function FoundItems() {
                 />
               </div>
             )}
-            <button type="button" className="ui-button ui-button-primary" onClick={() => { setEditingItem(selectedItem); setSelectedItem(null); }}>Edit report details</button>
+            <button type="button" className="ui-button ui-button-primary" disabled={approving} onClick={() => { setEditingItem(selectedItem); setSelectedItem(null); }}>Edit report details</button>
             <ItemDescription description={selectedItem.description} />
             <div className="grid grid-cols-2 gap-4">
               <div><p className="text-xs text-gray-500">Category</p><p className="text-sm font-medium text-gray-900 dark:text-white">{selectedItem.category_name || selectedItem.categoryName}</p></div>
@@ -360,13 +384,14 @@ export default function FoundItems() {
             )}
             {canCancel(selectedItem) && (
               <div className="flex gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
-                <button type="button" onClick={() => openCancel(selectedItem)} className="ui-button ui-button-warning flex-1"><AppIcon name="close" /> Cancel Report</button>
+                <button type="button" disabled={approving} onClick={() => openCancel(selectedItem)} className="ui-button ui-button-warning flex-1"><AppIcon name="close" /> Cancel Report</button>
               </div>
             )}
             {selectedItem.status === 'pending' && (
               <div className="space-y-3 pt-3 border-t border-gray-200 dark:border-gray-700">
                 <p className="text-sm lf-text-muted">Confirm once you have received the found item.</p>
-                <button type="button" onClick={() => handleApproveFound(selectedItem.id)} className="ui-button ui-button-success w-full"><AppIcon name="success" /> Confirm handover</button>
+                {approvalError?.itemId === selectedItem.id && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{approvalError.message}</p>}
+                <button type="button" disabled={approving} aria-busy={approving} onClick={() => handleApproveFound(selectedItem.id)} className="ui-button ui-button-success w-full"><AppIcon name="success" /> <span aria-live="polite">{approving ? 'Confirming...' : 'Confirm handover'}</span></button>
               </div>
             )}
           </div>

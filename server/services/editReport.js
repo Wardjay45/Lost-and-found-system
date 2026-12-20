@@ -6,7 +6,7 @@ const text = (value, label, max, required = false) => {
   return value.trim();
 };
 
-export function createEditReportHandler({ client, kind, uploadImage = async value => value }) {
+export function createEditReportHandler({ client, kind, onChange, uploadImage = async value => value }) {
   const table = kind + '_items', location = kind === 'lost' ? 'location_lost' : 'location_found';
   const person = kind === 'lost' ? 'reporter_name' : 'finder_name';
   const allowed = new Set(['description', 'category_id', location, 'location_details', person, 'image', 'expected_last_updated', ...(kind === 'found' ? ['condition', 'current_location'] : [])]);
@@ -49,6 +49,7 @@ export function createEditReportHandler({ client, kind, uploadImage = async valu
       const { data, error } = await query.select().maybeSingle();
       if (error) throw error;
       if (!data) return res.status(409).json({ error: 'This report changed while saving. Reopen it and try again.' });
+      if (updates.text_embedding === null || updates.image_embedding === null) onChange?.(data.id);
       res.json(data);
     } catch (error) {
       res.status(error.status || 500).json({ error: error.status ? error.message : 'Unable to update this report. Please try again.' });

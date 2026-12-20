@@ -1,12 +1,15 @@
+import { backgroundTask } from '../services/backgroundTask.js';
+import { retryEmbeddings } from '../services/embeddingJobs.js';
 import { Router } from 'express';
 import supabase from '../db.js';
 
-export function createDashboardRouter({ client = supabase } = {}) {
+export function createDashboardRouter({ client = supabase, onVisit } = {}) {
 const router = Router();
 
 // GET /api/dashboard/stats
 router.get('/stats', async (req, res) => {
   try {
+    onVisit?.();
     const [lostItems, foundItems, users, categories, matches, recentActivity, recoveries] = await Promise.all([
       client.from('lost_items').select('*', { count: 'exact', head: true }),
       client.from('found_items').select('*', { count: 'exact', head: true }),
@@ -118,4 +121,12 @@ router.get('/location-heatmap', async (req, res) => {
 
 return router;
 }
-export default createDashboardRouter();
+// Serverless deployments do not run the long-lived index.js poller.
+let retryAfter = 0;
+export default createDashboardRouter({
+  onVisit() {
+    if (!process.env.VERCEL || Date.now() < retryAfter) return;
+    retryAfter = Date.now() + 60000;
+    backgroundTask(retryEmbeddings(supabase));
+  },
+});

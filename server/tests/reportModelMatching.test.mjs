@@ -8,6 +8,48 @@ import { createReportFeatureStore } from '../services/reportFeatureStore.js';
 
 const matchReportsWithModel = (lost, found, model, options = {}) => matchReports(lost, found, model, { featureStore: null, ...options });
 
+test('combination fuses all pairs before ranking, reuses features, and excludes incomplete reports', async () => {
+  const photo = 'data:image/png;base64,combination-fixture';
+  const lost = [{ id: 7101, image: photo, description: 'Blue wallet' }, { id: 7102, description: 'No photo wallet' }];
+  const found = Array.from({ length: 6 }, (_, index) => ({ id: 7200 + index, image: photo + index, description: `Wallet ${index}` }));
+  found.push({ id: 7300, image: photo });
+  const calls = [];
+  const options = { featureCache: new Map(), fetchAi: async (_url, request) => {
+    const body = JSON.parse(request.body); calls.push(body.model);
+    return new Response(JSON.stringify({ model: body.model, items: body.items.map(item => {
+      const query = item.id.startsWith('lost:');
+      const last = item.id === 'found:7205';
+      const score = query ? 1 : body.model === 'clip' ? (last ? .8 : .9) : (last ? 1 : 0);
+      return { id: item.id, embedding: [score, Math.sqrt(1 - score * score)] };
+    }) }));
+  } };
+  const result = await matchReportsWithModel(lost, found, 'combined', options);
+  assert.equal(result.mode, 'combined');
+  assert.equal(result.pairs[0].found.id, 7205); // Sixth in image-only ranking.
+  assert.ok(Math.abs(result.pairs[0].score - .86) < 1e-6);
+  assert.ok(Math.abs(result.pairs[0].image_score - .8) < 1e-6);
+  assert.equal(result.pairs[0].text_score, 1);
+  assert.equal(result.pairs[0].image_weight, .7); assert.equal(result.pairs[0].text_weight, .3);
+  assert.equal(result.pairs.length, 5); assert.equal(result.skipped, 2);
+  assert.equal(result.query_count, 1); assert.equal(result.candidate_count, 6);
+  assert.deepEqual(calls, ['clip', 'e5']);
+  await matchReportsWithModel(lost, found, 'combined', options);
+  assert.deepEqual(calls, ['clip', 'e5']);
+  const text = await matchReportsWithModel(lost, found, 'e5', options);
+  assert.equal(text.query_count, 2); // Reports without photos remain usable here.
+});
+
+test('combination never falls back silently when a model fails', async () => {
+  const report = { id: 7401, image: 'data:image/png;base64,failure-fixture', description: 'Wallet' };
+  await assert.rejects(() => matchReportsWithModel([report], [{ ...report, id: 7402 }], 'combined', {
+    featureCache: new Map(), fetchAi: async (_url, request) => {
+      const body = JSON.parse(request.body);
+      if (body.model === 'e5') throw new Error('Text inference unavailable');
+      return new Response(JSON.stringify({ model: body.model, items: body.items.map(item => ({ id: item.id, embedding: [1, 0] })) }));
+    },
+  }), /Text inference unavailable/);
+});
+
 test('selected models compute independent rankings and cache by content and model', async () => {
   const lost = [{ id: 101, description: 'query wallet pilot' }];
   const found = [{ id: 201, description: 'candidate wallet pilot' }, { id: 202, description: 'candidate cup pilot' }];

@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { aiFetch, readAiJson } from './aiClient.js';
 import { reportFeatureStore } from './reportFeatureStore.js';
 
+// Bump when changing preprocessing or model weights to invalidate persisted results.
+export const MODEL_VERSION = 'v1';
 export const REPORT_MODELS = {
+  combined: { name: 'CLIP ViT-B/32 + E5-base-v2', mode: 'combined' },
   clip: { name: 'CLIP ViT-B/32', mode: 'image' },
   resnet50: { name: 'ResNet50', mode: 'image' },
   'efficientnet-b0': { name: 'EfficientNet-B0', mode: 'image' },
@@ -34,7 +37,7 @@ function* embeddingBatches(rows, model) {
   if (batch.length) yield batch;
 }
 
-async function reportPhoto(value, fetchPhoto) {
+export async function reportPhoto(value, fetchPhoto) {
   if (value.startsWith('data:image/')) {
     if (value.length > 4100000) throw new Error('Photo exceeds the matching size limit.');
     return value;
@@ -67,51 +70,99 @@ function cosine(a, b) {
 
 export async function matchReportsWithModel(lostItems, foundItems, model, {
   fetchAi = aiFetch, fetchPhoto = fetch, refresh = false,
-  featureStore = reportFeatureStore, featureCache = cache,
+  featureStore = reportFeatureStore, featureCache = cache, persistent, topK = 5,
 } = {}) {
   if (!Object.hasOwn(REPORT_MODELS, model)) throw new Error('Unknown matching model.');
+  if (model === 'combined') {
+    const complete = items => items.filter(item => item.description?.trim() && (item.photo_key || item.image_url || item.image));
+    const options = { fetchAi, fetchPhoto, refresh, featureStore, featureCache, persistent, topK: Infinity };
+    const image = await matchReportsWithModel(complete(lostItems), complete(foundItems), 'clip', options);
+    // Fuse every eligible pair before selecting the top five. Truncating either
+    // individual ranking first can discard the best combined suggestion.
+    const lostIds = new Set(image.pairs.map(pair => pair.lost.id));
+    const foundIds = new Set(image.pairs.map(pair => pair.found.id));
+    const text = await matchReportsWithModel(lostItems.filter(item => lostIds.has(item.id)),
+      foundItems.filter(item => foundIds.has(item.id)), 'e5', options);
+    const key = pair => JSON.stringify([pair.lost.id, pair.found.id]);
+    const textScores = new Map(text.pairs.map(pair => [key(pair), pair.score]));
+    const grouped = new Map();
+    for (const pair of image.pairs) {
+      const textScore = textScores.get(key(pair));
+      if (textScore === undefined) continue;
+      const scored = { ...pair, image_score: pair.score, text_score: textScore,
+        image_weight: .7, text_weight: .3, score: .7 * pair.score + .3 * textScore };
+      if (!grouped.has(pair.lost.id)) grouped.set(pair.lost.id, []);
+      grouped.get(pair.lost.id).push(scored);
+    }
+    const pairs = [...grouped.values()].flatMap(rows => rows.sort((a, b) => b.score - a.score).slice(0, topK))
+      .sort((a, b) => b.score - a.score);
+    return { pairs, mode: 'combined', model_name: REPORT_MODELS.combined.name,
+      skipped: lostItems.length + foundItems.length - image.query_count - image.candidate_count,
+      query_count: image.query_count, candidate_count: image.candidate_count };
+  }
   const spec = REPORT_MODELS[model];
   const rows = [];
   let skipped = 0;
   for (const [kind, items] of [['lost', lostItems], ['found', foundItems]]) {
     for (const item of items) {
-      const content = spec.mode === 'text' ? item.description?.trim() : item.image_url || item.image;
+      const content = spec.mode === 'text' ? item.description?.trim() : item.photo_key || item.image_url || item.image;
       if (!content) { skipped++; continue; }
       // Text depends on its content, not status timestamps. Photo revisions are
       // retained because bytes can be replaced at an unchanged Storage URL.
       const imageRevision = Array.isArray(item.image_embedding) && item.image_embedding.length === 512
         ? item.image_embedding : item.last_updated || '';
-      const key = `${model}:report-image-v1:${createHash('sha256').update(JSON.stringify([content, spec.mode === 'image' ? imageRevision : ''])).digest('hex')}`;
+      const key = item.photo_key && spec.mode === 'image' ? `${model}:photo-${MODEL_VERSION}:${item.photo_key}` : `${model}:report-image-${MODEL_VERSION}:${createHash('sha256').update(JSON.stringify([content, spec.mode === 'image' ? imageRevision : ''])).digest('hex')}`;
       rows.push({ item, kind, id: `${kind}:${item.id}`, key, content });
     }
   }
-  for (let start = 0; start < rows.length; start += 8) {
-    await Promise.all(rows.slice(start, start + 8).map(async row => {
+  const queries = rows.filter(row => row.kind === 'lost');
+  const candidates = rows.filter(row => row.kind === 'found');
+  const scores = persistent && !refresh && candidates.length
+    ? await persistent.scores(queries.map(row => row.key)) : new Map();
+  const needsVector = new Set();
+  for (const query of queries) {
+    const saved = scores.get(query.key);
+    for (const candidate of candidates) {
+      if (!Number.isFinite(saved?.[candidate.key])) {
+        needsVector.add(query);
+        needsVector.add(candidate);
+      }
+    }
+  }
+  // Upload preparation deliberately passes just one side.
+  const work = queries.length && candidates.length ? [...needsVector] : rows;
+  const storedFeatures = persistent && !refresh
+    ? await persistent.features(work.filter(row => !(featureCache.get(row.key)?.expires > Date.now())
+      && !(model === 'e5' && MODEL_VERSION === 'v1' && row.item.text_embedding?.length === 768)).map(row => row.key))
+    : new Map();
+  for (let start = 0; start < work.length; start += 8) {
+    await Promise.all(work.slice(start, start + 8).map(async row => {
       const cached = featureCache.get(row.key);
       if (cached && cached.expires <= Date.now()) featureCache.delete(row.key);
       row.vector = refresh ? undefined : featureCache.get(row.key)?.vector;
       if (!refresh && !row.vector) {
         // E5 uses the same model and query prefix as /embedding/text. Other
         // models, including CLIP's report-photo preprocessing, stay isolated.
-        const stored = model === 'e5' && row.item.text_embedding;
+        const stored = model === 'e5' && MODEL_VERSION === 'v1' && row.item.text_embedding;
         if (Array.isArray(stored) && stored.length === 768) {
           try { row.vector = normalize(stored); } catch { /* Prepare invalid stored features again. */ }
         }
-        if (!row.vector && featureStore) {
-          const vector = await featureStore.get(row.key);
+        if (!row.vector && (persistent || featureStore)) {
+          const vector = persistent ? storedFeatures.get(row.key) : await featureStore.get(row.key);
           if (vector) { try { row.vector = normalize(vector); } catch { /* Rebuild a corrupt cache entry. */ } }
         }
       }
       if (row.vector) {
         featureCache.set(row.key, { vector: row.vector, expires: Date.now() + TTL });
       } else {
+        const photo = spec.mode === 'image' && row.item.loadPhoto ? await row.item.loadPhoto() : row.item.image_url || row.item.image;
         try {
-          row.input = spec.mode === 'text' ? { id: row.id, text: row.content } : { id: row.id, image: await reportPhoto(row.content, fetchPhoto) };
+          row.input = spec.mode === 'text' ? { id: row.id, text: row.content } : { id: row.id, image: await reportPhoto(photo, fetchPhoto) };
         } catch { row.skipped = true; skipped++; }
       }
     }));
   }
-  const prepared = rows.filter(row => !row.skipped);
+  const prepared = work.filter(row => !row.skipped);
   // Background report preparation and an open admin page can overlap. Share
   // unfinished features rather than sending the same photo to the AI twice.
   if (!refresh) for (const row of prepared) row.vector ||= featureCache.get(row.key)?.vector;
@@ -139,10 +190,13 @@ export async function matchReportsWithModel(lostItems, foundItems, model, {
       if (data.model !== model || !Array.isArray(data.items) || data.items.length !== batch.length || new Set(data.items.map(row => row.id)).size !== batch.length) throw new Error('The AI service returned incomplete report features.');
       for (const row of batch) {
         row.vector = normalize(data.items.find(result => result.id === row.id)?.embedding);
+      }
+      if (persistent) await persistent.saveFeatures(batch);
+      for (const row of batch) {
         featureCache.delete(row.key);
         featureCache.set(row.key, { vector: row.vector, expires: Date.now() + TTL });
       }
-      if (featureStore) await Promise.all(batch.map(row => featureStore.set(row.key, row.vector)));
+      if (!persistent && featureStore) await Promise.all(batch.map(row => featureStore.set(row.key, row.vector)));
       for (const row of batch) { row.request.resolve(row.vector); inFlight.delete(row.requestKey); }
     }
   } catch (error) {
@@ -154,21 +208,33 @@ export async function matchReportsWithModel(lostItems, foundItems, model, {
   }
   await Promise.all(pending.map(async row => { row.vector = await row.request.promise; }));
   while (featureCache.size > MAX_CACHE) featureCache.delete(featureCache.keys().next().value);
-  const queries = prepared.filter(row => row.kind === 'lost');
-  const candidates = prepared.filter(row => row.kind === 'found');
+  const changes = {};
   const pairs = [];
   for (const query of queries) {
-    const ranked = candidates.map(candidate => ({ lost: query.item, found: candidate.item, score: cosine(query.vector, candidate.vector) }));
+    if (query.skipped) continue;
+    const saved = scores.get(query.key);
+    const ranked = [];
+    for (const candidate of candidates) {
+      if (candidate.skipped) continue;
+      let score = saved?.[candidate.key];
+      if (!Number.isFinite(score)) {
+        score = cosine(query.vector, candidate.vector);
+        if (persistent) (changes[query.key] ??= {})[candidate.key] = score;
+      }
+      ranked.push({ lost: query.item, found: candidate.item, score });
+    }
     ranked.sort((a, b) => b.score - a.score);
-    pairs.push(...ranked.slice(0, 5));
+    pairs.push(...ranked.slice(0, topK));
   }
+  if (Object.keys(changes).length) await persistent.saveScores(changes);
   pairs.sort((a, b) => b.score - a.score);
-  return { pairs, skipped, query_count: queries.length, candidate_count: candidates.length, mode: spec.mode, model_name: spec.name };
+  return { pairs, skipped, query_count: queries.filter(row => !row.skipped).length, candidate_count: candidates.filter(row => !row.skipped).length, mode: spec.mode, model_name: spec.name };
 }
 
 // Run during report preparation, without creating or confirming a match.
 export async function warmReportModelFeatures(item, kind, options = {}) {
   if (!item?.image && !item?.image_url) return;
   if (!['lost', 'found'].includes(kind)) throw new Error('Unknown report type.');
-  await matchReportsWithModel(kind === 'lost' ? [item] : [], kind === 'found' ? [item] : [], 'clip', options);
+  const result = await matchReportsWithModel(kind === 'lost' ? [item] : [], kind === 'found' ? [item] : [], 'clip', options);
+  if (result.skipped) throw new Error('Unable to prepare the report photo.');
 }

@@ -1,3 +1,5 @@
+import { prepareReport } from '../services/embeddingJobs.js';
+import { backgroundTask } from '../services/backgroundTask.js';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import supabase from '../db.js';
@@ -30,7 +32,7 @@ const text = (value, maximum = 5000) => {
   return value.trim();
 };
 
-export function createMobileDataRouter({ client = supabase, jwtSecret = () => process.env.JWT_SECRET } = {}) {
+export function createMobileDataRouter({ onReport, client = supabase, jwtSecret = () => process.env.JWT_SECRET } = {}) {
   const router = Router(), conversations = createConversationAccess(client);
   // Also protect this router when mounted independently.
   router.use(createProductionAccess(client, { jwtSecret, mobileData: true }));
@@ -147,6 +149,7 @@ export function createMobileDataRouter({ client = supabase, jwtSecret = () => pr
           record.image = req.body.image;
         }
         const saved = check(await client.from(table).insert(record).select(fields[table]).single());
+        onReport?.(table, saved.id);
         const logged = await client.from('activity_logs').insert({ action: 'report', details: (lost ? 'Lost' : 'Found') + ' report ' + saved.item_id + ' created.', user_name: actor.name, role: actor.role, timestamp: now });
         if (logged.error) res.set('X-Activity-Warning', 'Report saved, but its activity log could not be recorded.');
         return send([saved], 201);
@@ -197,4 +200,4 @@ export function createMobileDataRouter({ client = supabase, jwtSecret = () => pr
   });
   return router;
 }
-export default createMobileDataRouter();
+export default createMobileDataRouter({ onReport: (table, id) => backgroundTask(prepareReport(supabase, table, id)) });

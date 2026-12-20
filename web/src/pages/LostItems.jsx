@@ -56,14 +56,16 @@ export default function LostItems() {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelItem, setCancelItem] = useState(null);
 
+  const categoryRequest = useRef(null);
   const loadReports = useCallback(async () => {
     const version = ++liveRequest.current;
     try {
-      const [data, categories] = await Promise.all([lostItemsApi.getAll(), categoriesApi.getAll()]);
+      const [data, categories] = await Promise.all([lostItemsApi.getAll({ view: 'admin' }), categoryRequest.current ??= categoriesApi.getAll()]);
       if (version !== liveRequest.current) return;
       setItems(data); setCategories(categories); setPageError('');
       setSelectedItem(current => current ? data.find(item => String(item.id) === String(current.id)) || null : null);
     } catch (err) {
+      categoryRequest.current = null;
       if (version === liveRequest.current) setPageError(err.message || 'Unable to load this section.');
     } finally {
       if (version === liveRequest.current) setPageLoading(false);
@@ -73,7 +75,11 @@ export default function LostItems() {
     void loadReports();
     return invalidateRequests;
   }, [loadReports, invalidateRequests]);
-  useLiveRefresh(['lost_items', 'categories'], loadReports);
+  useLiveRefresh('lost_items', loadReports);
+  useLiveRefresh('categories', () => {
+    categoryRequest.current = null;
+    return loadReports();
+  });
 
   const filtered = useMemo(() => {
     return items

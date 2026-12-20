@@ -1,7 +1,7 @@
 export const notificationEvent = 'lf-notifications-changed';
-export function notifyChange(table = 'all') {
+export function notifyChange(table = 'all', locallyApplied = false) {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(notificationEvent, { detail: { table } }));
+  window.dispatchEvent(new CustomEvent(notificationEvent, { detail: { table, locallyApplied } }));
 }
 
 // Fetch streaming allows the existing bearer header without putting tokens in URLs.

@@ -81,7 +81,11 @@ export function createActivityLogsRouter({ client = supabase, jwtSecret = () => 
       if (score === null) fail(400, 'Similarity scores are invalid. Matching results will update automatically.');
       details[key] = score;
     }
-    if (details.matching_mode !== undefined && !['image', 'text'].includes(details.matching_mode)) fail(400, 'Choose image or text matching.');
+    if (details.matching_mode !== undefined && !['image', 'text', 'combined'].includes(details.matching_mode)) fail(400, 'Choose image, combination or text matching.');
+    if (details.matching_mode === 'combined' && (details.image_weight !== .7 || details.text_weight !== .3
+      || Math.abs(details.score - (.7 * details.image_score + .3 * details.text_score)) > 1e-6)) {
+      fail(400, 'Combination scores must use 70% image similarity and 30% text similarity. Recalculate matches.');
+    }
     if (details.model_name !== undefined && (typeof details.model_name !== 'string' || !details.model_name.trim() || details.model_name.length > 80)) fail(400, 'Matching model is invalid.');
     const getItem = async (table, id) => {
       const columns = table === 'lost_items' ? 'id,item_id,status,description,reporter_name,reporter_id,last_updated' : 'id,item_id,status,description,last_updated';
@@ -110,6 +114,7 @@ export function createActivityLogsRouter({ client = supabase, jwtSecret = () => 
       lost_reporter_name: lost.reporter_name || '', lost_reporter_id: lost.reporter_id || '',
       score: details.score, image_score: details.image_score ?? 0, text_score: details.text_score ?? 0,
       ...(details.matching_mode ? { matching_mode: details.matching_mode } : {}),
+      ...(details.matching_mode === 'combined' ? { image_weight: details.image_weight, text_weight: details.text_weight } : {}),
       ...(details.model_name ? { model_name: details.model_name.trim() } : {}),
     };
     // Save the exact pair first: a failed log insert must never leave status-only

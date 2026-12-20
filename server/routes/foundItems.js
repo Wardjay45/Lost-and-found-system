@@ -1,8 +1,7 @@
 import { createEditReportHandler } from '../services/editReport.js';
-import { warmReportModelFeatures } from '../services/reportModelMatching.js';
-import { cancelItemReport, validateStatusChange } from '../services/reportStatus.js';
+import { prepareReport } from '../services/embeddingJobs.js';
+import { cancelItemReport } from '../services/reportStatus.js';
 import { backgroundTask } from '../services/backgroundTask.js';
-import { aiFetch } from '../services/aiClient.js';
 import { Router } from 'express';
 import multer from 'multer';
 import supabase from '../db.js';
@@ -10,85 +9,6 @@ import { readAll } from '../services/readAll.js';
 import { requireReportLocation, parseLocationDetails } from '../services/reportLocations.js';
 
 const router = Router();
-
-
-
-const AI_URL = process.env.AI_SERVER_URL || 'http://localhost:8000';
-
-// Generate AI embeddings in background (uses JSON base64 endpoint, NOT multipart)
-const generateEmbeddings = async (itemId, table, imageUrl, description, report) => {
-  try {
-    const updates = {};
-
-    // Text embedding
-    if (description) {
-      try {
-        const r = await aiFetch(`${AI_URL}/embedding/text`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: description }),
-        });
-        if (r.ok) {
-          const { embedding } = await r.json();
-          updates.text_embedding = embedding;
-          console.log(`  ✓ Text embedding generated for ${table}#${itemId} (${embedding.length} dims)`);
-        } else {
-          console.log(`  ✗ Text embedding failed for ${table}#${itemId}: HTTP ${r.status}`);
-        }
-      } catch (e) {
-        console.log(`  ✗ Text embedding error for ${table}#${itemId}:`, e.message);
-      }
-    }
-
-    // Image embedding — use base64 JSON endpoint (avoids Blob/FormData issues in Node.js)
-    if (imageUrl) {
-      try {
-        let imageBase64 = imageUrl;
-        if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
-          const imgResp = await fetch(imageUrl);
-          if (imgResp.ok) {
-            const arrayBuffer = await imgResp.arrayBuffer();
-            const contentType = imgResp.headers.get('content-type') || 'image/jpeg';
-            imageBase64 = `data:${contentType};base64,${Buffer.from(arrayBuffer).toString('base64')}`;
-          } else {
-            console.log(`  ⚠ Could not fetch image URL for ${table}#${itemId}: HTTP ${imgResp.status}`);
-            imageBase64 = null;
-          }
-        }
-        if (imageBase64 && !imageBase64.startsWith('data:')) {
-          imageBase64 = `data:image/jpeg;base64,${imageBase64}`;
-        }
-        if (imageBase64) {
-          const r = await aiFetch(`${AI_URL}/embedding/image-base64`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: imageBase64 }),
-          });
-          if (r.ok) {
-            const { embedding } = await r.json();
-            updates.image_embedding = embedding;
-            console.log(`  ✓ Image embedding generated for ${table}#${itemId} (${embedding.length} dims)`);
-          } else {
-            const errText = await r.text();
-            console.log(`  ✗ Image embedding failed for ${table}#${itemId}: HTTP ${r.status} - ${errText}`);
-          }
-        }
-      } catch (e) {
-        console.log(`  ✗ Image embedding error for ${table}#${itemId}:`, e.message);
-      }
-    }
-
-    if (Object.keys(updates).length > 0) {
-      await supabase.from(table).update(updates).eq('id', itemId);
-      console.log(`✅ Embeddings saved for ${table}#${itemId}: ${Object.keys(updates).join(', ')}`);
-    } else {
-      console.log(`⚠️ No embeddings generated for ${table}#${itemId}`);
-    }
-    await warmReportModelFeatures({ ...report, ...updates }, 'found');
-  } catch (e) {
-    console.log(`❌ Embedding failed for ${table}#${itemId}:`, e.message);
-  }
-};
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -131,8 +51,9 @@ const uploadBase64 = async (base64Data) => {
 // GET /api/found-items
 router.get('/', async (req, res) => {
   try {
-    const { search, status, category, sort } = req.query;
-    let query = supabase.from('found_items').select('*');
+    const { search, status, category, sort, view } = req.query;
+    const columns = view === 'admin' ? 'id,item_id,description,category_id,category_name,category_icon,location_details,last_updated,status,image,image_color,image_icon,resolved_date,cancel_reason,cancellation_actor,location_found,current_location,date_found,finder_id,finder_name,condition' : '*';
+    let query = supabase.from('found_items').select(columns);
     if (status && status !== 'all') query = query.eq('status', status);
     if (category && category !== 'all') query = query.eq('category_name', category);
     const sortField = sort === 'status' ? 'status' : 'date_found';
@@ -202,7 +123,7 @@ router.post('/upload', upload.single('image'), async (req, res) => {
       })
       .select().single();
     if (error) throw error;
-    backgroundTask(generateEmbeddings(data.id, 'found_items', imageUrl, description, data));
+    backgroundTask(prepareReport(supabase, 'found_items', data.id));
 
     res.status(201).json(data);
   } catch (err) {
@@ -236,7 +157,7 @@ router.post('/', async (req, res) => {
       })
       .select().single();
     if (error) throw error;
-    backgroundTask(generateEmbeddings(data.id, 'found_items', imageUrl, description, data));
+    backgroundTask(prepareReport(supabase, 'found_items', data.id));
 
     res.status(201).json(data);
   } catch (err) {
@@ -255,24 +176,13 @@ router.put('/:id/status', async (req, res) => {
       res.locals.activityRecorded = true;
       return res.json(report);
     }
-    const { data: current, error: currentError } = await supabase.from('found_items').select('id,status').eq('id', req.params.id).single();
-    if (currentError) throw currentError;
-    if (!current) return res.status(404).json({ error: 'Report not found.' });
-    validateStatusChange(current.status, status);
-
-    const updates = { status, last_updated: new Date().toISOString() };
-    if (status === 'resolved' || status === 'claimed') {
-      updates.resolved_date = new Date().toISOString();
-    }
-    const { data, error } = await supabase
-      .from('found_items')
-      .update(updates)
-      .eq('id', req.params.id)
-      .eq('status', current.status)
-      .select()
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) return res.status(409).json({ error: 'This report changed while saving. Reopen it and try again.' });
+    if (status !== 'active') return res.status(400).json({ error: 'Choose a valid report action.' });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid report ID.' });
+    const { data, error } = await supabase.rpc('confirm_found_handover', { report_id: id, admin_id: req.actor.id });
+    if (error) return res.status(error.code === '42501' ? 403 : 503).json({ error: 'Unable to confirm handover. Refresh and try again.' });
+    if (!data) return res.status(409).json({ error: 'This report is no longer pending. Refresh and check its status.' });
+    res.locals.activityRecorded = true;
     res.json(data);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
@@ -280,7 +190,7 @@ router.put('/:id/status', async (req, res) => {
 });
 
 // PUT /api/found-items/:id
-router.put('/:id', createEditReportHandler({ client: supabase, kind: 'found', uploadImage: uploadBase64 }));
+router.put('/:id', createEditReportHandler({ client: supabase, kind: 'found', uploadImage: uploadBase64, onChange: id => backgroundTask(prepareReport(supabase, 'found_items', id)) }));
 
 // DELETE /api/found-items/:id
 router.delete('/:id', async (req, res) => {

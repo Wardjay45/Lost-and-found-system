@@ -7,12 +7,30 @@ import { pathToFileURL } from 'node:url';
 
 test('compact matching keeps large inline photos out of results and serves one protected photo at a time', async t => {
   const image = 'data:image/jpeg;base64,' + 'A'.repeat(1200000);
-  const lost = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, image, description: 'wallet', text_embedding: [1, ...Array(767).fill(0)], last_updated: '2026-11-17' }));
+  const lost = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, image, photo_key: 'fixture-photo', description: 'wallet', text_embedding: [1, ...Array(767).fill(0)], last_updated: '2026-11-17' }));
   const found = [{ ...lost[0], id: 20 }];
   let fail = false;
-  globalThis.matchingPayloadDb = { from(table) { return { select(columns) { return { eq(field, value) {
+  const savedScores = new Map();
+  let cacheReads = 0;
+  globalThis.matchingPayloadDb = {
+    async rpc(name, { changes }) {
+      assert.equal(name,'merge_report_scores');
+      for (const [key, value] of Object.entries(changes)) savedScores.set(key, { ...savedScores.get(key), ...value });
+      return {};
+    },
+    from(table) { return {
+      async upsert() { assert.equal(table,'report_embeddings'); return {}; },
+      select(columns) { return {
+        async in(column,keys) {
+          assert.ok(['report_embeddings','similarity_results'].includes(table));
+          cacheReads++;
+          return { data: table === 'report_embeddings' ? [] : keys.filter(key => savedScores.has(key))
+            .map(feature_key => ({ feature_key,scores:savedScores.get(feature_key) })) };
+        },
+        eq(field, value) {
     const rows = table === 'lost_items' ? lost : found;
     return {
+      eq(column,key) { assert.equal(column,'photo_key'); assert.equal(key,'fixture-photo'); return this; },
       limit: async () => ({ data: rows, error: null }),
       order() { return this; },
       range: async (start, end) => {
@@ -49,6 +67,29 @@ test('compact matching keeps large inline photos out of results and serves one p
   assert.equal((await photo.json()).image, image);
   assert.equal((await fetch(base + '/ai/report-photo/users/1', { headers })).status, 400);
   assert.equal((await fetch(base + '/ai/report-photo/lost/999', { headers })).status, 404);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).endsWith('/comparison/embeddings')) return realFetch(url, options);
+    const request = JSON.parse(options.body);
+    return new Response(JSON.stringify({ model: request.model, items: request.items.map(item => ({ id: item.id, embedding: [1, 0] })) }));
+  };
+  try {
+    const combined = await realFetch(base + '/ai/auto-match', { method: 'POST', headers, body: JSON.stringify({ model: 'combined', compact: true }) });
+    assert.equal(combined.status, 200);
+    const payload = await combined.text(); assert.ok(Buffer.byteLength(payload) < 20000);
+    const data = JSON.parse(payload);
+    assert.equal(data.model, 'combined'); assert.equal(data.matches.length, 8);
+    assert.equal(data.matches[0].matching_mode, 'combined');
+    assert.equal(data.matches[0].image_score, 1); assert.equal(data.matches[0].text_score, 1);
+    assert.equal(data.matches[0].image_weight, .7); assert.equal(data.matches[0].text_weight, .3);
+    assert.equal(data.matches[0].score, 1);
+    assert.equal(data.matches[0].lost_item.image, null);
+    lost[0].location_lost = 'Office';
+    cacheReads = 0;
+    const repeat = await fetch(base + '/ai/auto-match', { method:'POST', headers, body:JSON.stringify({model:'combined',compact:true}) });
+    assert.equal((await repeat.json()).matches[0].lost_item.location,'Office');
+    assert.equal(cacheReads,1);
+  } finally { globalThis.fetch = realFetch; }
   fail = true;
   assert.equal((await fetch(base + report.image_endpoint, { headers })).status, 503);
 });

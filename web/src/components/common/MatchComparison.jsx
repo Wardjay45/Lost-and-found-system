@@ -39,9 +39,9 @@ function ReportCard({ item, kind, onPreview }) {
 
 export default function MatchComparison({ match }) {
   const [preview, setPreview] = useState(null);
-  const mode = ['image', 'text'].includes(match.matching_mode) ? match.matching_mode : null;
-  const label = mode === 'image' ? 'Image similarity' : 'Text similarity';
-  const percent = mode ? scorePercent(match[`${mode}_score`]) : null;
+  const mode = ['image', 'text', 'combined'].includes(match.matching_mode) ? match.matching_mode : null;
+  const label = mode === 'combined' ? 'Combined similarity' : mode === 'image' ? 'Image similarity' : 'Text similarity';
+  const percent = mode ? scorePercent(mode === 'combined' ? match.score : match[`${mode}_score`]) : null;
   return <div className="match-comparison">
     <div className="match-summary"><div><h3>Compare reports</h3><p>Review the photos, locations, and additional information.</p></div></div>
     <div className="match-report-grid"><ReportCard kind="lost" item={match.lost_item} onPreview={setPreview} /><ReportCard kind="found" item={match.found_item} onPreview={setPreview} /></div>
@@ -50,6 +50,7 @@ export default function MatchComparison({ match }) {
         <div className="match-score"><div><h3>{label}</h3><strong>{percent === null ? 'Unavailable' : `${percent}%`}</strong></div>
           {percent !== null && <div className="match-score-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>}
         </div>
+        {mode === 'combined' && <p>Image: {scorePercent(match.image_score) ?? 'Unavailable'}% × {scorePercent(match.image_weight) ?? 'Unavailable'}% + Text: {scorePercent(match.text_score) ?? 'Unavailable'}% × {scorePercent(match.text_weight) ?? 'Unavailable'}%</p>}
         <p>Selected using {mode} matching{match.model_name ? ` · ${match.model_name}` : ''}.</p>
       </> : <p>The matching type was not recorded for this saved match.</p>}
     </section>
