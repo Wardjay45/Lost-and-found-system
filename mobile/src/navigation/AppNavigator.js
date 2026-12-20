@@ -10,6 +10,9 @@ import FormIcon from '../components/FormIcon';
 
 import LoginScreen from '../screens/LoginScreen';
 import SignUpScreen from '../screens/SignUpScreen';
+import VerifyEmailScreen from '../screens/VerifyEmailScreen';
+import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
+import ResetPasswordScreen from '../screens/ResetPasswordScreen';
 import HomeScreen from '../screens/HomeScreen';
 import ReportLostScreen from '../screens/ReportLostScreen';
 import ReportFoundScreen from '../screens/ReportFoundScreen';
@@ -141,6 +144,9 @@ const screenNames = {
   Messages: 'Messages',
   Login: 'Sign In',
   SignUp: 'Create Account',
+  VerifyEmail: 'Verify Email',
+  ForgotPassword: 'Forgot Password',
+  ResetPassword: 'Reset Password',
   ReportLost: 'Report Lost Item',
   ReportFound: 'Report Found Item',
   Profile: 'Profile',
@@ -216,6 +222,9 @@ export default function AppNavigator() {
           <>
             <Stack.Screen name="Login" component={LoginScreen} />
             <Stack.Screen name="SignUp" component={SignUpScreen} />
+            <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
+            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+            <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
           </>
         )}
       </Stack.Navigator>

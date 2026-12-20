@@ -1,14 +1,14 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import { googleSession } from './authSession.js';
 
-const profileColumns = 'id,name,email,role,status,student_id,department,phone,avatar,gender,google_subject';
+const profileColumns = 'id,name,email,role,status,student_id,department,phone,avatar,gender,google_subject,session_version';
 const genders = ['Female', 'Male', 'Non-binary', 'Prefer not to say'];
 
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
 
-export function createGoogleAuthService({ client, verifyIdToken, clientId, jwtSecret, allowedDomains = ['dnsc.edu.ph'] }) {
+export function createGoogleAuthService({ client, verifyIdToken, clientId, jwtSecret, emailAuth, allowedDomains = ['dnsc.edu.ph'] }) {
   const domains = allowedDomains.map(domain => domain.trim().toLowerCase()).filter(Boolean);
 
   async function verifyIdentity(idToken) {
@@ -41,9 +41,7 @@ export function createGoogleAuthService({ client, verifyIdToken, clientId, jwtSe
   }
 
   function session(profile) {
-    const user = Object.fromEntries(Object.entries(profile).filter(([key]) => !['password', 'google_subject'].includes(key)));
-    const token = jwt.sign({ id: user.id, email: user.email, role: user.role, name: user.name, auth_method: 'google', google_subject: profile.google_subject }, jwtSecret, { expiresIn: '7d' });
-    return { token, user };
+    return googleSession(profile, jwtSecret);
   }
 
   async function continueWithGoogle(fields) {
@@ -78,13 +76,8 @@ export function createGoogleAuthService({ client, verifyIdToken, clientId, jwtSe
     if (data.phone && !/^\d{11}$/.test(data.phone)) fail(400, 'Phone number must be exactly 11 digits.');
     if (await findProfile(identity.email)) fail(409, 'An account with this email already exists. Please sign in.');
     const password = await bcrypt.hash(fields.password, 10);
-    const { data: profile, error } = await client.from('users').insert({
-      ...data, email: identity.email, google_subject: identity.subject, password,
-      role: 'student', status: 'active', join_date: new Date().toISOString(), last_active: new Date().toISOString(),
-    }).select(profileColumns).single();
-    if (error?.code === '23505') fail(409, 'An account with this email, Google account, or student ID already exists. Please sign in.');
-    if (error || !profile) fail(503, 'Unable to create your school profile. Please contact the administrator.');
-    return session(profile);
+    if (!emailAuth) fail(503, 'Email verification is not configured. Please contact the administrator.');
+    return emailAuth.beginRegistration({ ...data, email: identity.email, google_subject: identity.subject, password });
   }
 
   return { continueWithGoogle, completeSignup };

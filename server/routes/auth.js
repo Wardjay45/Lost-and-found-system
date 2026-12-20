@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import supabase from '../db.js';
+import { sessionIsCurrent } from '../services/authSession.js';
 
 export function createAuthRouter({ client = supabase, jwtSecret = () => process.env.JWT_SECRET } = {}) {
 const router = Router();
@@ -11,9 +12,10 @@ const secretForRequest = () => typeof jwtSecret === 'function' ? jwtSecret() : j
 router.post('/login', async (req, res) => {
   try {
     if (!secretForRequest()) return res.status(503).json({ error: 'Server sessions are not configured.' });
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!email || !password) {
+    if (!email || typeof password !== 'string' || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
@@ -48,7 +50,7 @@ router.post('/login', async (req, res) => {
       .eq('id', user.id);
 
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role, name: user.name },
+      { id: user.id, email: user.email, role: user.role, name: user.name, session_version: user.session_version ?? 0 },
       secretForRequest(),
       { expiresIn: '7d' }
     );
@@ -90,7 +92,7 @@ router.get('/me', async (req, res) => {
 
     if (error || !user) return res.status(404).json({ error: 'User not found' });
 
-    if (user.status !== 'active' || user.role !== decoded.role) return res.status(403).json({ error: 'This account no longer has access. Please sign in again.' });
+    if (user.status !== 'active' || user.role !== decoded.role || !sessionIsCurrent(decoded, user)) return res.status(403).json({ error: 'This session no longer has access. Please sign in again.' });
     res.json({
       id: user.id,
       name: user.name,

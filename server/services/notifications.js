@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
+import { sessionIsCurrent } from './authSession.js';
 import { readAll } from './readAll.js';
 import { adminLiveTables } from '../../shared/adminLiveTables.mjs';
 import { potentialMatchGroups } from '../../shared/potentialMatchGroups.mjs';
@@ -36,8 +37,9 @@ export function createNotificationRouter(db, { jwtSecret = process.env.JWT_SECRE
       const token = req.headers.authorization?.split(' ')[1];
       if (!token) return res.status(401).json({ error: 'Sign in required' });
       const claims = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
-      const { data: user, error } = await db.from('users').select('role, status').eq('id', claims.id).single();
+      const { data: user, error } = await db.from('users').select('role,status,session_version').eq('id', claims.id).single();
       if (error) return res.status(503).json({ error: 'Unable to verify notification access' });
+      if (user && !sessionIsCurrent(claims, user)) return res.status(401).json({ error: 'Please sign in again.' });
       if (!user || !['admin', 'superadmin'].includes(user.role) || user.status !== 'active') {
         return res.status(403).json({ error: 'Administrator access required' });
       }

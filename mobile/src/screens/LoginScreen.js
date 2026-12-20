@@ -161,6 +161,10 @@ export default function LoginScreen({ navigation }) {
                   </View>
                 </View>
 
+                <TouchableOpacity disabled={loading} accessibilityLabel="Forgot password" onPress={() => navigation.navigate('ForgotPassword', { email })} style={[{ alignSelf: 'flex-end', justifyContent: 'center', marginBottom: 8 }, HC.touch]}>
+                  <Text style={[HC.textAccent, { fontSize: scaledFontSize(14), fontWeight: '600' }]}>Forgot password?</Text>
+                </TouchableOpacity>
+
                 <TouchableOpacity
                   style={[styles.button, loading && styles.buttonDisabled, HC.touch]}
                   onPress={handleLogin}

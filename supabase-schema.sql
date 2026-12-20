@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS users (
   department TEXT,
   gender TEXT CHECK (gender IN ('Female', 'Male', 'Non-binary', 'Prefer not to say')),
   google_subject TEXT UNIQUE,
+  email_verified_at TIMESTAMPTZ,
+  session_version INTEGER NOT NULL DEFAULT 0,
   role TEXT DEFAULT 'student',
   status TEXT DEFAULT 'active',
   avatar TEXT,

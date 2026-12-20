@@ -14,6 +14,7 @@ import lostItemsRouter from './routes/lostItems.js';
 import foundItemsRouter from './routes/foundItems.js';
 import authRouter from './routes/auth.js';
 import googleAuthRouter from './routes/googleAuth.js';
+import emailAuthRouter from './routes/emailAuth.js';
 import recoveryFeedbackRouter from './routes/recoveryFeedback.js';
 import dashboardRouter from './routes/dashboard.js';
 import analyticsRouter from './routes/analytics.js';
@@ -38,6 +39,7 @@ app.use(express.json({ limit: '10mb' }));
 
 // Routes
 app.use('/api/auth', googleAuthRouter);
+app.use('/api/auth', emailAuthRouter);
 app.use('/api/feedback', recoveryFeedbackRouter);
 app.use('/api/auth', authRouter);
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));

@@ -93,14 +93,15 @@ export default function SignUpScreen({ navigation, route }) {
     }
     submittingRef.current = true;
     setSubmitting(true);
-    speak('Creating your account.');
+    speak('Sending your verification code.');
     try {
       const data = validation.data;
       const result = await signup({ ...data, google_id_token: googleIdToken });
       if (result.error) { speak(result.error); Alert.alert('Signup Failed', result.error); }
-      else {
-        speak('Account created successfully.');
+      else if (result.verificationRequired) {
+        speak('Check your school email for your verification code.');
         setPassword('');
+        navigation.navigate('VerifyEmail', { challenge: result });
       }
     } catch {
       const message = 'Unable to create your account. Please try again.';
@@ -217,7 +218,7 @@ export default function SignUpScreen({ navigation, route }) {
           <TouchableOpacity style={[styles.button, HC.touch, submitting && styles.buttonDisabled]} onPress={handleSignUp} disabled={submitting} accessibilityRole="button" accessibilityState={{ disabled: submitting, busy: submitting }} activeOpacity={0.85}>
             <View style={styles.buttonGradient}>
               {submitting && <ActivityIndicator color="#fff" />}
-              <Text style={[styles.buttonText, { fontSize: scaledFontSize(16) }]}>{submitting ? 'Creating Account…' : 'Create Account'}</Text>
+              <Text style={[styles.buttonText, { fontSize: scaledFontSize(16) }]}>{submitting ? 'Sending Code…' : 'Create Account'}</Text>
             </View>
           </TouchableOpacity>
 

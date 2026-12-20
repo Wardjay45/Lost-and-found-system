@@ -114,7 +114,7 @@ test('handles duplicate races, database errors, network failures, and crypto fai
   assert.equal(client.calls.length, 1);
 });
 
-test('Google registration blocks concurrent requests and updates the session only after a complete profile', async () => {
+test('Google registration blocks concurrent requests and grants a session only after email verification', async () => {
   const { createRequire } = await import('node:module');
   const require = createRequire(import.meta.url);
   const babel = require('@babel/core');
@@ -147,6 +147,10 @@ test('Google registration blocks concurrent requests and updates the session onl
         assert.equal(data.google_id_token, 'signed-token');
         return pending;
       } };
+      if (name.includes('services/emailAuth')) return { requestEmailAuth: async (_url, action, data) => {
+        assert.equal(action, 'verify'); assert.equal(data.code, '123456');
+        return { token: 'verified-session', user: { id: 99, gender: 'Female' } };
+      } };
       if (name.includes('services/dataSession')) return { setDataSession: value => { dataSession = value; } };
       if (name.includes('config/supabase')) return {};
       throw Error('Unexpected provider import: ' + name);
@@ -159,10 +163,14 @@ test('Google registration blocks concurrent requests and updates the session onl
     assert.match((await signup({ ...fields, google_id_token: 'signed-token' })).error, /already in progress/);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls, 1);
-    const result = { token: 'verified-session', user: { id: 99, gender: 'Female' } };
+    const result = { verificationRequired: true, challenge_id: 'pending-challenge', email: fields.email };
     resolveSignup(result);
     assert.deepEqual(await first, result);
-    assert.equal(states[0], result.user);
+    assert.equal(states[0], initialUser);
+    assert.equal(states[1], initialUser ? 'existing-session' : null);
+    assert.equal(dataSession, null);
+    const verified = await provider.props.value.verifyEmail({ challenge_id: result.challenge_id, code: '123456' });
+    assert.equal(states[0], verified.user);
     assert.equal(states[1], 'verified-session');
     assert.equal(dataSession, 'verified-session');
     assert.equal(states[2], false);

@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { sessionIsCurrent } from './authSession.js';
 import { validateHandoverImage } from './handoverImage.js';
 import { normalizeKnowledgeAnswers } from '../../shared/claimVerification.mjs';
 import { parseStoredTimestamp } from '../../shared/timestamps.mjs';
@@ -61,6 +62,7 @@ export function createRecoveryFeedbackService({ repository, jwtSecret }) {
     catch { fail(401, 'Please sign in again to continue.', 'SESSION_REQUIRED'); }
     if (!Number.isSafeInteger(Number(claims.id)) || Number(claims.id) <= 0) fail(401, 'Invalid session.');
     const user = await repository.user(Number(claims.id));
+    if (user && !sessionIsCurrent(claims, user)) fail(401, 'Your password changed. Please sign in again.', 'SESSION_REQUIRED');
     const allowedRoles = role === 'admin' ? ['admin', 'superadmin'] : [role];
     if (!user || user.status !== 'active' || !allowedRoles.includes(user.role) || claims.role !== user.role) fail(403, 'This account cannot perform this action.');
     if (role === 'student' && (claims.auth_method !== 'google' || !user.google_subject || claims.google_subject !== user.google_subject)) {

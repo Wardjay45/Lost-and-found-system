@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
+import { sessionIsCurrent } from '../services/authSession.js';
 import supabase from '../db.js';
 import { readAll } from '../services/readAll.js';
 import { normalizeActivityAction } from '../../shared/activityLogs.mjs';
@@ -19,8 +20,9 @@ export function createActivityLogsRouter({ client = supabase, jwtSecret = () => 
     let claims;
     try { claims = jwt.verify(token || '', secret, { algorithms: ['HS256'] }); } catch { fail(401, 'Please sign in again to access the activity log.'); }
     if (!Number.isSafeInteger(Number(claims.id)) || Number(claims.id) <= 0) fail(401, 'Invalid session.');
-    const { data: actor, error } = await client.from('users').select('id,name,role,status').eq('id', Number(claims.id)).maybeSingle();
+    const { data: actor, error } = await client.from('users').select('id,name,role,status,session_version').eq('id', Number(claims.id)).maybeSingle();
     if (error) throw error;
+    if (actor && !sessionIsCurrent(claims, actor)) fail(401, 'Please sign in again.');
     if (!actor || actor.status !== 'active' || !['admin', 'superadmin'].includes(actor.role) || claims.role !== actor.role) fail(403, 'Only active administrators can access the activity log.');
     return actor;
   }

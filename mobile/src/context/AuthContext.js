@@ -3,6 +3,7 @@ import React, { createContext, useState, useContext, useRef } from 'react';
 import supabase from '../config/supabase';
 import { initApiUrl } from '../config/api';
 import { requestGoogleAuth } from '../services/googleAuth.mjs';
+import { requestEmailAuth } from '../services/emailAuth.mjs';
 
 const AuthContext = createContext(null);
 
@@ -36,7 +37,7 @@ export function AuthProvider({ children }) {
     setLoading(true);
     try {
       const result = await requestGoogleAuth(await initApiUrl(), endpoint, fields);
-      if (result.token && result.user) {
+      if (endpoint === 'google' && result.token && result.user) {
         setDataSession(result.token);
         setToken(result.token);
         setUser(result.user);
@@ -52,6 +53,15 @@ export function AuthProvider({ children }) {
 
   const continueWithGoogle = idToken => googleRequest('google', { google_id_token: idToken });
   const signup = fields => googleRequest('google/signup', fields);
+  const verifyEmail = async fields => {
+    const result = await requestEmailAuth(await initApiUrl(), 'verify', fields);
+    if (result.token && result.user) {
+      setDataSession(result.token);
+      setToken(result.token);
+      setUser(result.user);
+    }
+    return result;
+  };
 
   const updateProfile = async (updates) => {
     if (!user || !token || getDataSession() !== token) return false;
@@ -79,7 +89,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={{
-      user, token, login, signup, continueWithGoogle, logout, updateProfile,
+      user, token, login, signup, verifyEmail, continueWithGoogle, logout, updateProfile,
       isAuthenticated: !!user,
       loading,
     }}>

@@ -12,7 +12,7 @@ const fields = { google_id_token: 'signed-google-token', name: ' Student Name ',
 const jwtSecret = 'isolated-test-secret-for-google-registration';
 
 function setup({ payload = identity, rows = [], verificationError = false, databaseError = null, secret = jwtSecret } = {}) {
-  const stored = structuredClone(rows);
+  const stored = structuredClone(rows), pending = [];
   const client = { from(table) {
     assert.equal(table, 'users');
     return {
@@ -25,13 +25,16 @@ function setup({ payload = identity, rows = [], verificationError = false, datab
       } }; } }; },
     };
   } };
-  const service = createGoogleAuthService({ client, clientId: 'school-client-id', jwtSecret: secret, allowedDomains: ['dnsc.edu.ph'], verifyIdToken: async options => {
+  const service = createGoogleAuthService({ client, clientId: 'school-client-id', jwtSecret: secret,
+    emailAuth: { beginRegistration: async profile => { pending.push(profile); return { verificationRequired: true, email: profile.email,
+      challenge_id: '8e5bd6eb-3b8d-4f06-b8dc-cdef01020304', expires_at: new Date(Date.now()+600000).toISOString(), resend_at: new Date(Date.now()+60000).toISOString() }; } },
+    allowedDomains: ['dnsc.edu.ph'], verifyIdToken: async options => {
     assert.equal(options.idToken, 'signed-google-token');
     assert.equal(options.audience, 'school-client-id');
     if (verificationError) throw Error('Invalid signature');
     return { getPayload: () => payload };
   } });
-  return { service, stored };
+  return { service, stored, pending };
 }
 
 test('Google verification returns a profile form without creating an account', async () => {
@@ -58,22 +61,22 @@ test('rejects personal, other-school, unverified, missing-domain, and forged ide
   assert.equal(stored.length, 0);
 });
 
-test('stores verified Google identity and all required details, hashes password, and returns a safe session', async () => {
-  const { service, stored } = setup();
+test('prepares verified Google identity and hashed details for email verification without granting a session', async () => {
+  const { service, stored, pending } = setup();
   const result = await service.completeSignup({ ...fields, email: 'attacker@gmail.com', role: 'admin', google_subject: 'forged' });
-  assert.equal(stored.length, 1);
-  assert.equal(stored[0].email, 'student@dnsc.edu.ph');
-  assert.equal(stored[0].google_subject, 'google-student-1');
-  assert.equal(stored[0].name, 'Student Name');
-  assert.equal(stored[0].gender, 'Female');
-  assert.equal(stored[0].department, 'Institute of Computing (IC)');
-  assert.equal(stored[0].phone, '09171234567');
-  assert.equal(stored[0].role, 'student');
-  assert.equal(await bcrypt.compare('student-password', stored[0].password), true);
-  assert.equal(result.user.password, undefined);
-  assert.equal(result.user.google_subject, undefined);
-  assert.equal(jwt.verify(result.token, jwtSecret).id, 1);
-  assert.equal(result.user.gender, 'Female');
+  assert.equal(stored.length, 0);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].email, 'student@dnsc.edu.ph');
+  assert.equal(pending[0].google_subject, 'google-student-1');
+  assert.equal(pending[0].name, 'Student Name');
+  assert.equal(pending[0].gender, 'Female');
+  assert.equal(pending[0].department, 'Institute of Computing (IC)');
+  assert.equal(pending[0].phone, '09171234567');
+  assert.equal(pending[0].role, undefined);
+  assert.equal(await bcrypt.compare('student-password', pending[0].password), true);
+  assert.equal(result.user, undefined);
+  assert.equal(result.token, undefined);
+  assert.equal(result.verificationRequired, true);
 });
 
 test('missing details, invalid gender, weak password, and malformed phone create no profile', async () => {
@@ -109,8 +112,8 @@ test('fails closed for missing configuration and database failures', async () =>
   await assert.rejects(unavailable.service.completeSignup(fields), error => error.status === 503 && !error.message.includes('private database detail'));
 });
 
-test('mobile-to-HTTP registration requires Google proof on both signup routes and returns a completed session', async t => {
-  const { service, stored } = setup();
+test('mobile-to-HTTP registration requires Google proof on both signup routes and returns an email challenge', async t => {
+  const { service, stored, pending } = setup();
   const app = express();
   app.use(express.json());
   app.use('/api/auth', createGoogleAuthRouter(() => service));
@@ -127,14 +130,24 @@ test('mobile-to-HTTP registration requires Google proof on both signup routes an
     assert.equal(stored.length, 0);
   }
   const completed = await requestGoogleAuth(base, 'google/signup', fields);
-  assert.equal(completed.user.gender, 'Female');
-  assert.equal(completed.user.email, 'student@dnsc.edu.ph');
-  assert.equal(stored.length, 1);
-  const signedIn = await requestGoogleAuth(base, 'google', { google_id_token: 'signed-google-token' });
-  assert.equal(signedIn.user.id, completed.user.id);
+  assert.equal(completed.verificationRequired, true);
+  assert.equal(completed.email, 'student@dnsc.edu.ph');
+  assert.equal(stored.length, 0);
+  assert.equal(pending.length, 1);
 });
 
 test('mobile reports unreachable servers and rejects malformed success responses', async () => {
   assert.match((await requestGoogleAuth('https://school.example/api', 'google', {}, async () => { throw Error('offline'); })).error, /school server/);
   assert.match((await requestGoogleAuth('https://school.example/api', 'google', {}, async () => ({ ok: true, json: async () => ({}) }))).error, /Invalid sign-in response/);
+});
+
+test('signup refuses an older server direct-login response instead of skipping email verification', async () => {
+  for (const endpoint of ['signup', 'google/signup']) {
+    const result = await requestGoogleAuth('https://school.example/api', endpoint, fields, async () => ({
+      ok: true, json: async () => ({ token: 'old-server-session', user: { id: 7 } }),
+    }));
+    assert.match(result.error, /server email verification update/);
+    assert.equal(result.token, undefined);
+    assert.equal(result.user, undefined);
+  }
 });

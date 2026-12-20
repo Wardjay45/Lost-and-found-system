@@ -25,7 +25,7 @@ export function createRecoveryRepository(client) {
     return records.map(record => ({ ...record, found_at: foundDates.get(String(record.found_item_id)) || null }));
   }
   return {
-    user: async id => check(await client.from('users').select('id,name,role,status,google_subject').eq('id', id).maybeSingle()),
+    user: async id => check(await client.from('users').select('id,name,role,status,google_subject,session_version').eq('id', id).maybeSingle()),
     recovery: async id => check(await client.from('item_recoveries').select('*').eq('id', id).maybeSingle()),
     recoveries,
     feedback: owner => rows('feedback', owner),
