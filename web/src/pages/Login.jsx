@@ -295,19 +295,6 @@ const STYLES = `
     color: var(--lr-label);
     letter-spacing: 0.01em;
   }
-  .forgot-link {
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #F59E0B;
-    background: none;
-    border: none;
-    cursor: pointer;
-    padding: 0;
-    transition: color 0.2s;
-    text-decoration: none;
-  }
-  .forgot-link:hover { color: #FBBF24; }
-
   .input-wrap {
     position: relative;
   }
@@ -712,7 +699,6 @@ export default function Login() {
               <div className="input-group">
                 <div className="input-label-row">
                   <label htmlFor="login-password" className="input-label">Password</label>
-                  <button type="button" className="forgot-link">Forgot password?</button>
                 </div>
                 <div className={cls('input-wrap', focusedField === 'password' && 'focused')}>
                   <div className="input-icon">

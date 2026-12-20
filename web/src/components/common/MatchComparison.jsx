@@ -1,3 +1,4 @@
+import SimilarityBreakdown from './SimilarityBreakdown';
 import { useState } from 'react';
 import AppIcon from './AppIcon';
 import StatusBadge from './StatusBadge';
@@ -50,7 +51,7 @@ export default function MatchComparison({ match }) {
         <div className="match-score"><div><h3>{label}</h3><strong>{percent === null ? 'Unavailable' : `${percent}%`}</strong></div>
           {percent !== null && <div className="match-score-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>}
         </div>
-        {mode === 'combined' && <p>Image: {scorePercent(match.image_score) ?? 'Unavailable'}% × {scorePercent(match.image_weight) ?? 'Unavailable'}% + Text: {scorePercent(match.text_score) ?? 'Unavailable'}% × {scorePercent(match.text_weight) ?? 'Unavailable'}%</p>}
+        {mode === 'combined' && <SimilarityBreakdown match={match} />}
         <p>Selected using {mode} matching{match.model_name ? ` · ${match.model_name}` : ''}.</p>
       </> : <p>The matching type was not recorded for this saved match.</p>}
     </section>

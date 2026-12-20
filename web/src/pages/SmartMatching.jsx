@@ -1,3 +1,4 @@
+import SimilarityBreakdown from '../components/common/SimilarityBreakdown';
 import ItemPhoto from '../components/common/ItemPhoto';
 import { sendMatchNotification } from '../services/matchNotification.mjs';
 import AppIcon from '../components/common/AppIcon';
@@ -279,7 +280,7 @@ export default function SmartMatching() {
                   </div>
                 </div>
 
-                {match.matching_mode === 'combined' && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Image: {formatPct(match.image_score)} × {formatPct(match.image_weight)} + Text: {formatPct(match.text_score)} × {formatPct(match.text_weight)}</p>}
+                {match.matching_mode === 'combined' && <SimilarityBreakdown match={match} />}
                 <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
                   {match.model_name || (match.matching_mode === 'text' ? 'E5-base-v2' : 'CLIP ViT-B/32')}
                 </p>
