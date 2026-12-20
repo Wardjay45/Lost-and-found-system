@@ -1,3 +1,4 @@
+import { combinedSimilarity } from '../../shared/matchingScores.mjs';
 import { matchActiveReports } from '../services/matchingCache.js';
 import { prepareCandidateEmbeddings } from '../services/candidateEmbeddings.js';
 import { aiFetch } from '../services/aiClient.js';
@@ -542,7 +543,7 @@ router.get('/match-for-item/:id/:table', async (req, res) => {
     }
     const hasImg = imgScore > 0, hasTxt = txtScore > 0;
     let score = 0;
-    if (hasImg && hasTxt) score = 0.7 * imgScore + 0.3 * txtScore;
+    if (hasImg && hasTxt) score = combinedSimilarity(imgScore, txtScore);
     else if (hasImg) score = imgScore;
     else if (hasTxt) score = txtScore;
 
@@ -603,7 +604,7 @@ router.post('/compute-match-scores', async (req, res) => {
     const hasImage = imageScore > 0;
     const hasText = textScore > 0;
     let score = 0;
-    if (hasImage && hasText) score = 0.7 * imageScore + 0.3 * textScore;
+    if (hasImage && hasText) score = combinedSimilarity(imageScore, textScore);
     else if (hasImage) score = imageScore;
     else if (hasText) score = textScore;
 

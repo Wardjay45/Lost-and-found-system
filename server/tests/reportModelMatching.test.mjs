@@ -26,10 +26,10 @@ test('combination fuses all pairs before ranking, reuses features, and excludes 
   const result = await matchReportsWithModel(lost, found, 'combined', options);
   assert.equal(result.mode, 'combined');
   assert.equal(result.pairs[0].found.id, 7205); // Sixth in image-only ranking.
-  assert.ok(Math.abs(result.pairs[0].score - .86) < 1e-6);
+  assert.ok(Math.abs(result.pairs[0].score - .88) < 1e-6);
   assert.ok(Math.abs(result.pairs[0].image_score - .8) < 1e-6);
   assert.equal(result.pairs[0].text_score, 1);
-  assert.equal(result.pairs[0].image_weight, .7); assert.equal(result.pairs[0].text_weight, .3);
+  assert.equal(result.pairs[0].image_weight, .6); assert.equal(result.pairs[0].text_weight, .4);
   assert.equal(result.pairs.length, 5); assert.equal(result.skipped, 2);
   assert.equal(result.query_count, 1); assert.equal(result.candidate_count, 6);
   assert.deepEqual(calls, ['clip', 'e5']);

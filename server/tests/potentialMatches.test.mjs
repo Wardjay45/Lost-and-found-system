@@ -40,7 +40,7 @@ test('saved potential matches reopen with their original matching type and model
     const base = `http://127.0.0.1:${server.address().port}`;
     const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt.sign({ id: 7, role: 'admin' }, secret) };
     const details = { lost_item_id: 11, found_item_id: 22, score: 0, image_score: 0, text_score: 0, matching_mode: mode, model_name: model };
-    if (mode === 'combined') Object.assign(details, { score: .86, image_score: .8, text_score: 1, image_weight: .7, text_weight: .3 });
+    if (mode === 'combined') Object.assign(details, { score: .88, image_score: .8, text_score: 1, image_weight: .6, text_weight: .4 });
     const save = await fetch(base, { method: 'POST', headers, body: JSON.stringify({ action: 'match', mark_potential: true, details: JSON.stringify(details) }) });
     assert.equal(save.status, 201);
     for (const path of ['/match/lost_items/11', '/match/found_items/22']) {
@@ -50,13 +50,15 @@ test('saved potential matches reopen with their original matching type and model
       assert.equal(match.matching_mode, mode);
       assert.equal(match.model_name, model);
       if (mode === 'combined') {
-        assert.equal(match.score, .86); assert.equal(match.image_score, .8); assert.equal(match.text_score, 1);
-        assert.equal(match.image_weight, .7); assert.equal(match.text_weight, .3);
+        assert.equal(match.score, .88); assert.equal(match.image_score, .8); assert.equal(match.text_score, 1);
+        assert.equal(match.image_weight, .6); assert.equal(match.text_weight, .4);
       } else assert.equal(match[`${mode}_score`], 0);
     }
     for (const invalid of [{ matching_mode: 'unsupported' }, { model_name: {} },
+      { matching_mode: 'combined', image_weight: .7, text_weight: .3, score: .86, image_score: .8, text_score: 1 },
+      { matching_mode: 'combined', image_weight: .6, text_weight: .4, score: 0, image_score: undefined, text_score: 0 },
       { matching_mode: 'combined', image_weight: .5, text_weight: .5 },
-      { matching_mode: 'combined', image_weight: .7, text_weight: .3, score: .5, image_score: 1, text_score: 1 }]) {
+      { matching_mode: 'combined', image_weight: .6, text_weight: .4, score: .5, image_score: 1, text_score: 1 }]) {
       const response = await fetch(base, { method: 'POST', headers, body: JSON.stringify({ action: 'match', mark_potential: true, details: JSON.stringify({ ...details, ...invalid }) }) });
       assert.equal(response.status, 400);
     }

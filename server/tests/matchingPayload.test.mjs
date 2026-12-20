@@ -81,9 +81,11 @@ test('compact matching keeps large inline photos out of results and serves one p
     assert.equal(data.model, 'combined'); assert.equal(data.matches.length, 8);
     assert.equal(data.matches[0].matching_mode, 'combined');
     assert.equal(data.matches[0].image_score, 1); assert.equal(data.matches[0].text_score, 1);
-    assert.equal(data.matches[0].image_weight, .7); assert.equal(data.matches[0].text_weight, .3);
+    assert.equal(data.matches[0].image_weight, .6); assert.equal(data.matches[0].text_weight, .4);
     assert.equal(data.matches[0].score, 1);
     assert.equal(data.matches[0].lost_item.image, null);
+    assert.ok(savedScores.has('ranking:v1:combined:0.6:0.4'));
+    assert.ok(!savedScores.has('ranking:v1:combined'));
     lost[0].location_lost = 'Office';
     cacheReads = 0;
     const repeat = await fetch(base + '/ai/auto-match', { method:'POST', headers, body:JSON.stringify({model:'combined',compact:true}) });

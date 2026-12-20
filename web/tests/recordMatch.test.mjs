@@ -42,9 +42,9 @@ test('combination decisions preserve both component scores and the weighting rat
   let saved;
   await recordPotentialMatch({ lost_item: { id: 11 }, found_item: { id: 22 },
     matching_mode: 'combined', model_name: 'CLIP ViT-B/32 + E5-base-v2',
-    score: .86, image_score: .8, text_score: 1, image_weight: .7, text_weight: .3,
+    score: .88, image_score: .8, text_score: 1, image_weight: .6, text_weight: .4,
   }, { activityLogsApi: { create: async body => { saved = JSON.parse(body.details); } } });
   assert.equal(saved.matching_mode, 'combined');
-  assert.equal(saved.score, .86); assert.equal(saved.image_score, .8); assert.equal(saved.text_score, 1);
-  assert.equal(saved.image_weight, .7); assert.equal(saved.text_weight, .3);
+  assert.equal(saved.score, .88); assert.equal(saved.image_score, .8); assert.equal(saved.text_score, 1);
+  assert.equal(saved.image_weight, .6); assert.equal(saved.text_weight, .4);
 });

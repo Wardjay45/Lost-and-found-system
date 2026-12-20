@@ -1,3 +1,4 @@
+import { IMAGE_WEIGHT, TEXT_WEIGHT, combinedSimilarity } from '../../shared/matchingScores.mjs';
 import { createHash } from 'node:crypto';
 import { aiFetch, readAiJson } from './aiClient.js';
 import { reportFeatureStore } from './reportFeatureStore.js';
@@ -90,7 +91,7 @@ export async function matchReportsWithModel(lostItems, foundItems, model, {
       const textScore = textScores.get(key(pair));
       if (textScore === undefined) continue;
       const scored = { ...pair, image_score: pair.score, text_score: textScore,
-        image_weight: .7, text_weight: .3, score: .7 * pair.score + .3 * textScore };
+        image_weight: IMAGE_WEIGHT, text_weight: TEXT_WEIGHT, score: combinedSimilarity(pair.score, textScore) };
       if (!grouped.has(pair.lost.id)) grouped.set(pair.lost.id, []);
       grouped.get(pair.lost.id).push(scored);
     }

@@ -22,7 +22,7 @@ const ALL_CATEGORIES_OPTION = '__all__';
 export default function SmartMatching() {
   const [pageError, setPageError] = useState('');
   const [matches, setMatches] = useState([]);
-  const [selectedModel, setSelectedModel] = useState('clip');
+  const [selectedModel, setSelectedModel] = useState('combined');
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
   const modelCache = useRef(new Map());
@@ -279,7 +279,7 @@ export default function SmartMatching() {
                   </div>
                 </div>
 
-                {match.matching_mode === 'combined' && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Image: {formatPct(match.image_score)} × 70% + Text: {formatPct(match.text_score)} × 30%</p>}
+                {match.matching_mode === 'combined' && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Image: {formatPct(match.image_score)} × {formatPct(match.image_weight)} + Text: {formatPct(match.text_score)} × {formatPct(match.text_weight)}</p>}
                 <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
                   {match.model_name || (match.matching_mode === 'text' ? 'E5-base-v2' : 'CLIP ViT-B/32')}
                 </p>

@@ -1,9 +1,9 @@
-# Combination matching
+# Overall Combination
 
-Smart matching offers Image matching, Combination matching, and Text matching.
+Smart matching opens in Overall Combination. Image matching and Text matching remain available.
 Combination uses CLIP ViT-B/32 and E5-base-v2 with the initial formula:
 
-`score = 0.70 * image_similarity + 0.30 * text_similarity`
+`score = 0.60 * image_similarity + 0.40 * text_similarity`
 
 Both reports need a usable photo and description. Incomplete reports are excluded
 from combination results and remain eligible for the separate appropriate mode.
@@ -15,7 +15,10 @@ and weights. No database migration or mobile search change is needed.
 
 ## Research and validation
 
-70/30 is provisional, not a validated optimum or ownership probability.
+The 60/40 split adapts the weighting in [Sanaullah Shariff (2022), p. 13](https://norma.ncirl.ie/6292/1/zahrafathimasanaullahshariff.pdf#page=15).
+The thesis evaluates product matches with image cosine similarity and normalized
+Levenshtein distance. Here both CLIP and E5 use cosine similarity. The weights
+are an initial choice. A similarity score does not establish ownership.
 
 - [Dhanawardhana et al. (2025)](https://www.oajaiml.com/public/uploads/archivepdf/299052212.pdf)
   supports multimodal lost-and-found matching, using learned fusion of image,
@@ -34,4 +37,4 @@ items, comparing the same eligible candidate pools. Report missing-photo coverag
 separately. Independent image-only and text-only datasets cannot establish a
 combined-ratio result. Validate score calibration because the two cosine models
 can have different score distributions. Mocked tests verify behavior, not actual
-retrieval quality or the optimal ratio. These changes have not been deployed.
+retrieval quality or the optimal ratio.

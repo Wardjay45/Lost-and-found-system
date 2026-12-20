@@ -1,3 +1,4 @@
+import { IMAGE_WEIGHT, TEXT_WEIGHT } from '../../shared/matchingScores.mjs';
 import { createHash } from 'node:crypto';
 import { matchReportsWithModel, REPORT_MODELS, MODEL_VERSION } from './reportModelMatching.js';
 
@@ -43,7 +44,9 @@ export async function matchActiveReports(client, lost, found, model, refresh = f
   const mode = REPORT_MODELS[model].mode;
   const revision = item => [item.id, mode !== 'text' && item.photo_key, mode !== 'image' && item.description?.trim()];
   const signature = createHash('sha256').update(JSON.stringify([lost.map(revision), found.map(revision)])).digest('hex');
-  const key = 'ranking:' + MODEL_VERSION + ':' + model;
+  // A weight change invalidates the ranking while keeping both component caches.
+  const blend = model === 'combined' ? `:${IMAGE_WEIGHT}:${TEXT_WEIGHT}` : '';
+  const key = 'ranking:' + MODEL_VERSION + ':' + model + blend;
   if (!refresh) {
     const saved = (await persistent.scores([key])).get(key);
     if (saved?.signature === signature) {

@@ -6,7 +6,7 @@ import { normalizeActivityAction } from '../../shared/activityLogs.mjs';
 import { findRecordedPair } from '../../shared/potentialMatches.mjs';
 import { loadSavedPotentialMatch } from '../services/potentialMatches.js';
 import { loadClaimDetails } from '../services/claimDetails.js';
-import { normalizeMatchScore } from '../../shared/matchingScores.mjs';
+import { normalizeMatchScore, IMAGE_WEIGHT, TEXT_WEIGHT, combinedSimilarity } from '../../shared/matchingScores.mjs';
 
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 
@@ -77,14 +77,14 @@ export function createActivityLogsRouter({ client = supabase, jwtSecret = () => 
     const validId = value => Number.isSafeInteger(Number(value)) && Number(value) > 0;
     if (!details || Array.isArray(details) || !validId(details.lost_item_id) || !validId(details.found_item_id)) fail(400, 'Choose a valid report pair.');
     for (const key of ['score', 'image_score', 'text_score']) {
-      const score = normalizeMatchScore(details[key] === undefined && key !== 'score' ? 0 : details[key]);
+      const score = normalizeMatchScore(details[key] === undefined && key !== 'score' && details.matching_mode !== 'combined' ? 0 : details[key]);
       if (score === null) fail(400, 'Similarity scores are invalid. Matching results will update automatically.');
       details[key] = score;
     }
     if (details.matching_mode !== undefined && !['image', 'text', 'combined'].includes(details.matching_mode)) fail(400, 'Choose image, combination or text matching.');
-    if (details.matching_mode === 'combined' && (details.image_weight !== .7 || details.text_weight !== .3
-      || Math.abs(details.score - (.7 * details.image_score + .3 * details.text_score)) > 1e-6)) {
-      fail(400, 'Combination scores must use 70% image similarity and 30% text similarity. Recalculate matches.');
+    if (details.matching_mode === 'combined' && (details.image_weight !== IMAGE_WEIGHT || details.text_weight !== TEXT_WEIGHT
+      || Math.abs(details.score - combinedSimilarity(details.image_score, details.text_score)) > 1e-6)) {
+      fail(400, 'The combination weights have changed. Refresh Smart Matching and try again.');
     }
     if (details.model_name !== undefined && (typeof details.model_name !== 'string' || !details.model_name.trim() || details.model_name.length > 80)) fail(400, 'Matching model is invalid.');
     const getItem = async (table, id) => {
